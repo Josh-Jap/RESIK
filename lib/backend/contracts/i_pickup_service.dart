@@ -8,6 +8,6 @@ abstract class IPickupService {
   Future<PickupReqModel?> getActivePickupForOfficer(int officerId);
   Future<Map<String, dynamic>> claimPickupTask(int idPickup, int officerId);
   Future<PickupReqModel> createPickupRequest(PickupReqModel request);
-  Future<void> updatePickupStatus(int idPickup, String newStatus, {int? idPetugas});
+  Future<void> updatePickupStatus(int idPickup, String newStatus, {int? idPetugas, String? proofPhoto});
   Future<void> deletePickupRequest(int idPickup);
 }

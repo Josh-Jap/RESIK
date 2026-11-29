@@ -19,6 +19,8 @@ class _PetugasDetailLaporanScreenState
   bool _isProcessing = false;
   bool _hasProofPhoto = false;
   String? _proofPhotoName;
+  String? _proofPhotoPath;
+  dynamic _proofPhotoBytes;
   late String _status;
 
   @override
@@ -69,8 +71,22 @@ class _PetugasDetailLaporanScreenState
     final reportId = widget.reportData?['id'];
     setState(() => _isProcessing = true);
     try {
+      String? uploadedProofUrl;
+      if (_hasProofPhoto && _proofPhotoName != null) {
+        uploadedProofUrl = await SupabaseService.instance.uploadLaporanPhoto(
+          filePath: _proofPhotoPath,
+          fileBytes: _proofPhotoBytes,
+          fileName: _proofPhotoName!,
+        );
+      }
       if (reportId != null) {
-        await SupabaseService.instance.updatePickupStatus(reportId, 'completed');
+        final officerId = SupabaseService.instance.currentUser?.idUsers;
+        await SupabaseService.instance.updatePickupStatus(
+          reportId,
+          'completed',
+          idPetugas: officerId,
+          proofPhoto: uploadedProofUrl,
+        );
       }
       if (!mounted) return;
       setState(() {
@@ -345,10 +361,21 @@ class _PetugasDetailLaporanScreenState
                                 hasExistingPhoto: _hasProofPhoto,
                               );
                               if (result != null) {
-                                setState(() {
-                                  _hasProofPhoto = true;
-                                  _proofPhotoName = result.fileName;
-                                });
+                                if (result.isDeleted) {
+                                  setState(() {
+                                    _hasProofPhoto = false;
+                                    _proofPhotoName = null;
+                                    _proofPhotoPath = null;
+                                    _proofPhotoBytes = null;
+                                  });
+                                } else {
+                                  setState(() {
+                                    _hasProofPhoto = true;
+                                    _proofPhotoName = result.fileName;
+                                    _proofPhotoPath = result.filePath;
+                                    _proofPhotoBytes = result.fileBytes;
+                                  });
+                                }
                               }
                             },
                       borderRadius: BorderRadius.circular(12),

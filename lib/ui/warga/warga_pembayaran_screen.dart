@@ -79,6 +79,7 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
               _months[idx]['status'] = 'lunas';
               _months[idx]['subtitle'] = 'Lunas';
               _months[idx]['amount'] = p.amount;
+              _months[idx]['paidAt'] = p.paidAt;
             }
           }
         });
@@ -92,7 +93,11 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
     final String monthName = item['month'];
 
     if (status == 'lunas') {
-      _showLunasBottomSheet(monthName, paidAmount: item['amount'] as int?);
+      _showLunasBottomSheet(
+        monthName,
+        paidAmount: item['amount'] as int?,
+        paidAt: item['paidAt'] as DateTime?,
+      );
       return;
     }
 
@@ -166,7 +171,7 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
     }
   }
 
-  void _showLunasBottomSheet(String monthName, {int? paidAmount}) {
+  void _showLunasBottomSheet(String monthName, {int? paidAmount, DateTime? paidAt}) {
     final displayAmount = paidAmount != null
         ? 'Rp${paidAmount.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}'
         : _formattedTarif;
@@ -243,8 +248,13 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
                 _buildReceiptRow('Biaya Admin', 'Rp0'),
                 const SizedBox(height: 8),
                 _buildReceiptRow('Metode', 'QRIS RESIK'),
-                const SizedBox(height: 8),
-                _buildReceiptRow('Alamat', 'Griya Asri Blok A12'),
+                if (paidAt != null) ...[
+                  const SizedBox(height: 8),
+                  _buildReceiptRow(
+                    'Waktu Bayar',
+                    PaymentModel(idUsers: 0, paidAt: paidAt).formattedPaidDate,
+                  ),
+                ],
                 const SizedBox(height: 20),
                 SizedBox(
                   height: 44,

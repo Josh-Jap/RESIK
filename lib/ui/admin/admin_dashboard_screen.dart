@@ -421,23 +421,6 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             color: AppColors.textPrimary,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFF3E0),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFFFCC80)),
-                          ),
-                          child: const Text(
-                            'FIFO: Tertua Dulu',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFFE65100),
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                     InkWell(
@@ -499,7 +482,8 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 reportData: {
                                   'id': report.idPickup,
                                   'title': report.category ?? 'Pengaduan Sampah',
-                                  'location': reporterName,
+                                  'location': report.shortLocation,
+                                  'reporter': reporterName,
                                   'time': report.tanggalPickup ?? 'Baru saja',
                                   'desc': report.description,
                                   'status': report.status,
@@ -594,7 +578,8 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 reportData: {
                                   'id': report.idPickup,
                                   'title': report.category ?? 'Pengaduan Sampah',
-                                  'location': reporterName,
+                                  'location': report.shortLocation,
+                                  'reporter': reporterName,
                                   'time': report.tanggalPickup ?? 'Baru saja',
                                   'desc': report.description,
                                   'status': report.status,

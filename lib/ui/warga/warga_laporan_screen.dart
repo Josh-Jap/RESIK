@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../widgets/resik_avatar_badge.dart';
 import '../widgets/resik_detail_laporan_screen.dart';
+import '../widgets/resik_pagination_bar.dart';
 import '../../backend/backend.dart';
 import 'warga_buat_laporan_screen.dart';
 
@@ -25,11 +26,14 @@ class WargaLaporanScreenState extends State<WargaLaporanScreen> {
   void setFilter(String filter) {
     setState(() {
       _selectedFilter = filter;
+      _currentPage = 1;
     });
   }
 
   List<Map<String, dynamic>> _reports = [];
   bool _isLoading = true;
+  int _pageSize = 10;
+  int _currentPage = 1;
 
   @override
   void initState() {
@@ -108,6 +112,12 @@ class WargaLaporanScreenState extends State<WargaLaporanScreen> {
   @override
   Widget build(BuildContext context) {
     final list = _filtered;
+    final totalItems = list.length;
+    final totalPages = totalItems == 0 ? 1 : (totalItems / _pageSize).ceil();
+    final safePage = _currentPage.clamp(1, totalPages);
+    final start = totalItems == 0 ? 0 : (safePage - 1) * _pageSize;
+    final end = totalItems == 0 ? 0 : (start + _pageSize > totalItems ? totalItems : start + _pageSize);
+    final pagedItems = list.sublist(start, end);
 
     return Scaffold(
       backgroundColor: AppColors.scaffoldBg, // #F5F3EA
@@ -217,11 +227,29 @@ class WargaLaporanScreenState extends State<WargaLaporanScreen> {
                     : ListView.separated(
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(20, 8, 20, 80),
-                        itemCount: list.length,
+                        itemCount: pagedItems.length + (totalItems > 0 ? 1 : 0),
                         separatorBuilder: (context, index) =>
                             const SizedBox(height: 8),
                         itemBuilder: (context, index) {
-                          final item = list[index];
+                          if (index == pagedItems.length) {
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 8, bottom: 20),
+                              child: ResikPaginationBar(
+                                currentPage: safePage,
+                                totalItems: totalItems,
+                                pageSize: _pageSize,
+                                pageSizeOptions: const [10, 25, 50],
+                                onPageChanged: (page) => setState(() => _currentPage = page),
+                                onPageSizeChanged: (size) {
+                                  setState(() {
+                                    _pageSize = size;
+                                    _currentPage = 1;
+                                  });
+                                },
+                              ),
+                            );
+                          }
+                          final item = pagedItems[index];
                           return InkWell(
                             onTap: () {
                               Navigator.of(context).push(

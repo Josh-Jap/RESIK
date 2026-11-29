@@ -73,24 +73,63 @@ class PickupReqModel {
     return map;
   }
 
+  /// Foto pengaduan warga (bagian sebelum |||)
+  String? get wargaPhoto {
+    if (photo == null || photo!.isEmpty) return null;
+    if (photo!.contains('|||')) {
+      final p = photo!.split('|||')[0].trim();
+      return p.isNotEmpty ? p : null;
+    }
+    return photo;
+  }
+
+  /// Foto bukti penyelesaian dari petugas (bagian setelah |||)
+  String? get proofPhoto {
+    if (photo == null || photo!.isEmpty) return null;
+    if (photo!.contains('|||')) {
+      final parts = photo!.split('|||');
+      if (parts.length > 1) {
+        final p = parts[1].trim();
+        return p.isNotEmpty ? p : null;
+      }
+    }
+    return null;
+  }
+
   /// Alias untuk kompatibilitas UI
   String? get tipePickup => category;
   String? get lokasi => shortLocation;
   String get shortLocation {
     if (description.contains(' - ')) {
-      return description.split(' - ').first.trim();
+      final first = description.split(' - ').first.trim();
+      if (first.isNotEmpty) return first;
+    }
+    if (user?.housing != null) {
+      final h = user!.housing!;
+      final parts = <String>[];
+      if (h.nameHouse.isNotEmpty) parts.add(h.nameHouse);
+      if (h.block != null && h.block!.isNotEmpty) parts.add('Blok ${h.block}');
+      if (parts.isNotEmpty) return parts.join(', ');
+    }
+    final match = RegExp(r'(Blok\s+[A-Za-z0-9\-]+|Jl\.[^,\.]+|Jalan[^,\.]+)', caseSensitive: false).firstMatch(description);
+    if (match != null) {
+      return match.group(0)!.trim();
+    }
+    if (description.length > 35) {
+      return '${description.substring(0, 35)}...';
     }
     return description;
   }
 
+  /// Format tanggal & waktu dalam zona waktu WIB (Asia/Jakarta, UTC+7)
   String? get tanggalPickup {
     if (pickupDate == null) return null;
-    final local = pickupDate!.toLocal();
-    final d = local.day.toString().padLeft(2, '0');
-    final m = local.month.toString().padLeft(2, '0');
-    final h = local.hour.toString().padLeft(2, '0');
-    final min = local.minute.toString().padLeft(2, '0');
-    return '$d/$m/${local.year} · $h:$min';
+    final wib = (pickupDate!.isUtc ? pickupDate! : pickupDate!.toUtc()).add(const Duration(hours: 7));
+    final d = wib.day.toString().padLeft(2, '0');
+    final m = wib.month.toString().padLeft(2, '0');
+    final h = wib.hour.toString().padLeft(2, '0');
+    final min = wib.minute.toString().padLeft(2, '0');
+    return '$d/$m/${wib.year} · $h:$min WIB';
   }
 
   /// UI Status label matching the mockup: 'Baru', 'Diproses', 'Selesai'

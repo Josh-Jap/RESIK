@@ -70,10 +70,10 @@ class PaymentModel {
     return 'Rp${buffer.toString().split('').reversed.join()}';
   }
 
-  /// Format tanggal bayar (misal: "15 Oktober 2026")
+  /// Format tanggal bayar dalam zona waktu WIB (misal: "15 Oktober 2026 · 09:30 WIB")
   String get formattedPaidDate {
     if (paidAt == null) return 'Belum ada pembayaran';
-    final dt = paidAt!;
+    final dt = (paidAt!.isUtc ? paidAt! : paidAt!.toUtc()).add(const Duration(hours: 7));
     const monthNames = [
       '',
       'Januari',
@@ -92,7 +92,9 @@ class PaymentModel {
     final mName = (dt.month >= 1 && dt.month <= 12)
         ? monthNames[dt.month]
         : '${dt.month}';
-    return '${dt.day} $mName ${dt.year}';
+    final h = dt.hour.toString().padLeft(2, '0');
+    final min = dt.minute.toString().padLeft(2, '0');
+    return '${dt.day} $mName ${dt.year} · $h:$min WIB';
   }
 
   PaymentModel copyWith({

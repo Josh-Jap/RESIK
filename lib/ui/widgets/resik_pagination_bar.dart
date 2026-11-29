@@ -23,10 +23,6 @@ class ResikPaginationBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final totalPages = totalItems == 0 ? 1 : (totalItems / pageSize).ceil();
     final safePage = currentPage.clamp(1, totalPages);
-    final startIdx = totalItems == 0 ? 0 : (safePage - 1) * pageSize + 1;
-    final endIdx = totalItems == 0
-        ? 0
-        : (safePage * pageSize > totalItems ? totalItems : safePage * pageSize);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -40,25 +36,12 @@ class ResikPaginationBar extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Info jumlah data
-              Expanded(
-                child: Text(
-                  totalItems == 0
-                      ? '0 data ditemukan'
-                      : 'Menampilkan $startIdx-$endIdx dari $totalItems data',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              // Pilihan per halaman (10, 25, 50)
+              // Pilihan baris per halaman (10, 25, 50)
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    'Baris:',
+                    'Baris per halaman:',
                     style: TextStyle(
                       fontSize: 11.5,
                       color: AppColors.textSecondary,
@@ -99,6 +82,23 @@ class ResikPaginationBar extends StatelessWidget {
                   ),
                 ],
               ),
+
+              // Halaman aktif
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.cardSubtle,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Hal $safePage / $totalPages',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryGreen,
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -122,23 +122,6 @@ class ResikPaginationBar extends StatelessWidget {
                   minimumSize: Size.zero,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-
-              // Halaman aktif
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.cardSubtle,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  'Hal $safePage / $totalPages',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryGreen,
                   ),
                 ),
               ),

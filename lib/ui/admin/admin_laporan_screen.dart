@@ -86,7 +86,8 @@ class AdminLaporanScreenState extends State<AdminLaporanScreen> {
             _reports.add({
               'id': item.idPickup,
               'title': item.category ?? 'Pengaduan Sampah',
-              'location': reporter,
+              'location': item.shortLocation,
+              'reporter': reporter,
               'time': item.tanggalPickup ?? 'Baru saja',
               'pickupDate': item.pickupDate,
               'status': item.status ?? 'pending',

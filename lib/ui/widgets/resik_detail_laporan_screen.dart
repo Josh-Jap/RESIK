@@ -35,6 +35,19 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
     if (widget.reportData?['isAccepted'] == true && _status == 'pending') {
       _status = 'in_progress';
     }
+
+    final rawPhoto = widget.reportData?['photo'] as String?;
+    if (rawPhoto != null && rawPhoto.contains('|||')) {
+      final parts = rawPhoto.split('|||');
+      final proof = parts.length > 1 ? parts[1].trim() : null;
+      if (proof != null && proof.isNotEmpty) {
+        _hasProofPhoto = true;
+        _proofPhotoName = proof;
+      }
+    } else if (widget.reportData?['proof_photo'] != null) {
+      _hasProofPhoto = true;
+      _proofPhotoName = widget.reportData!['proof_photo'].toString();
+    }
   }
 
   Future<void> _handleAccept() async {
@@ -91,13 +104,20 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
     setState(() => _isProcessing = true);
 
     try {
+      String? uploadedProofUrl;
       if (_hasProofPhoto && _proofPhotoName != null) {
-        final proofUrl = await SupabaseService.instance.uploadLaporanPhoto(
+        uploadedProofUrl = await SupabaseService.instance.uploadLaporanPhoto(
           filePath: _proofPhotoPath,
           fileBytes: _proofPhotoBytes,
           fileName: _proofPhotoName!,
         );
-        debugPrint('Proof uploaded: $proofUrl');
+        debugPrint('Proof uploaded: $uploadedProofUrl');
+        if (uploadedProofUrl == null) {
+          final isBlob = _proofPhotoPath != null && _proofPhotoPath!.startsWith('blob:');
+          uploadedProofUrl = (!isBlob && _proofPhotoPath != null && _proofPhotoPath!.length <= 500)
+              ? _proofPhotoPath
+              : _proofPhotoName;
+        }
       }
 
       if (reportId != null) {
@@ -108,11 +128,16 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
           reportId,
           'completed',
           idPetugas: officerId,
+          proofPhoto: uploadedProofUrl,
         );
       }
       if (!mounted) return;
       setState(() {
         _status = 'completed';
+        if (uploadedProofUrl != null) {
+          _hasProofPhoto = true;
+          _proofPhotoName = uploadedProofUrl;
+        }
         _isProcessing = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -140,7 +165,14 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
     final location = widget.reportData?['location'] ?? 'Area Perumahan';
     final desc = widget.reportData?['desc'] ?? 'Laporan pengangkutan sampah warga.';
     final time = widget.reportData?['time'] ?? 'Baru saja';
-    final photo = widget.reportData?['photo'] as String?;
+    final rawPhoto = widget.reportData?['photo'] as String?;
+    String? wargaPhoto;
+    if (rawPhoto != null && rawPhoto.contains('|||')) {
+      final p0 = rawPhoto.split('|||')[0].trim();
+      wargaPhoto = p0.isNotEmpty ? p0 : null;
+    } else {
+      wargaPhoto = rawPhoto;
+    }
 
     final isCompleted = _status == 'completed' || _status == 'selesai';
     final isInProgress = _status == 'in_progress' || _status == 'diproses';
@@ -375,7 +407,7 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
                     ),
                     const SizedBox(height: 10),
                     _buildPhotoDisplay(
-                      photoUrlOrName: photo,
+                      photoUrlOrName: wargaPhoto,
                       fallbackText: 'Pelapor tidak menyertakan foto lampiran.',
                       badgeLabel: 'Foto Sampah',
                     ),
@@ -488,10 +520,10 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
                     else
                       // Tampilan view-only untuk Warga, Admin, atau Petugas yang sudah selesai
                       _buildPhotoDisplay(
-                        photoUrlOrName: _hasProofPhoto ? _proofPhotoName : (isCompleted ? 'BUKTI_SELESAI_DIANGKUT.jpg' : null),
+                        photoUrlOrName: _hasProofPhoto ? _proofPhotoName : null,
                         localPath: _proofPhotoPath,
                         fallbackText: isCompleted
-                            ? 'Sampah telah selesai diangkut oleh Petugas.'
+                            ? 'Petugas tidak menyertakan foto bukti penjemputan.'
                             : 'Petugas belum mengunggah foto bukti penjemputan.',
                         badgeLabel: 'Bukti Pengangkutan',
                       ),
@@ -599,26 +631,50 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
       }
 
       if (resolvedUrl.startsWith('http://') || resolvedUrl.startsWith('https://')) {
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.network(
-            resolvedUrl,
-            height: 180,
-            width: double.infinity,
-            fit: BoxFit.cover,
-            loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return Container(
-                height: 180,
-                width: double.infinity,
-                color: AppColors.cardSubtle,
-                child: const Center(
-                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primaryGreen),
+        return GestureDetector(
+          onTap: () => _showFullScreenImage(context, resolvedUrl, badgeLabel),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(
+              alignment: Alignment.bottomRight,
+              children: [
+                Image.network(
+                  resolvedUrl,
+                  height: 180,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return Container(
+                      height: 180,
+                      width: double.infinity,
+                      color: AppColors.cardSubtle,
+                      child: const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primaryGreen),
+                      ),
+                    );
+                  },
+                  errorBuilder: (context, error, stackTrace) =>
+                      _buildFallbackPhotoCard(photoUrlOrName, badgeLabel),
                 ),
-              );
-            },
-            errorBuilder: (context, error, stackTrace) =>
-                _buildFallbackPhotoCard(photoUrlOrName, badgeLabel),
+                Container(
+                  margin: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.zoom_in, color: Colors.white, size: 14),
+                      SizedBox(width: 4),
+                      Text('Perbesar', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       }
@@ -690,6 +746,49 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showFullScreenImage(BuildContext context, String imageUrl, String label) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            InteractiveViewer(
+              panEnabled: true,
+              minScale: 0.5,
+              maxScale: 4.0,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: Image.network(
+                  imageUrl,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    padding: const EdgeInsets.all(24),
+                    color: Colors.white,
+                    child: Text('Gagal memuat gambar: $imageUrl'),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 10,
+              right: 10,
+              child: CircleAvatar(
+                backgroundColor: Colors.black54,
+                child: IconButton(
+                  icon: const Icon(Icons.close, color: Colors.white),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

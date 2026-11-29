@@ -109,9 +109,8 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
             _reports.add({
               'id': item.idPickup,
               'title': item.category ?? 'Pengaduan Sampah',
-              'location': item.description.contains(' - ')
-                  ? item.description.split(' - ').first
-                  : (item.user?.nameUsers ?? 'Area Perumahan'),
+              'location': item.shortLocation,
+              'reporter': item.user?.nameUsers ?? 'Warga',
               'time': item.tanggalPickup ?? 'Baru saja',
               'status': item.status ?? 'pending',
               'statusLabel': item.statusLabel,

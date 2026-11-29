@@ -155,8 +155,6 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
                 _buildReceiptRow('Biaya Admin', 'Rp0'),
                 const SizedBox(height: 8),
                 _buildReceiptRow('Metode', 'QRIS RESIK'),
-                const SizedBox(height: 8),
-                _buildReceiptRow('Alamat', 'Griya Asri Blok A12'),
                 const SizedBox(height: 20),
                 SizedBox(
                   height: 44,

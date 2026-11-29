@@ -3,6 +3,7 @@ import '../theme/app_colors.dart';
 import '../../backend/backend.dart';
 import '../widgets/resik_avatar_badge.dart';
 import '../widgets/resik_detail_laporan_screen.dart';
+import '../widgets/resik_image_picker_dialog.dart';
 
 class PetugasDashboardScreen extends StatefulWidget {
   final Function(int, {String? filter})? onNavigateTab;
@@ -153,44 +154,70 @@ class PetugasDashboardScreenState extends State<PetugasDashboardScreen> {
     if (_activeTask == null || _activeTask!.idPickup == null) return;
     final user = SupabaseService.instance.currentUser;
 
-    final confirm = await showDialog<bool>(
+    final option = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Konfirmasi Selesai', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Selesaikan Tugas', style: TextStyle(fontWeight: FontWeight.bold)),
         content: Text(
-          'Apakah pengangkutan sampah untuk "${_activeTask!.category ?? 'Laporan'}" di ${_activeTask!.shortLocation} sudah selesai?',
+          'Konfirmasi pengangkutan sampah untuk "${_activeTask!.category ?? 'Laporan'}" di ${_activeTask!.shortLocation}.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx, 'batal'),
             child: const Text('Batal'),
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'langsung'),
+            style: OutlinedButton.styleFrom(foregroundColor: AppColors.primaryGreen),
+            child: const Text('Selesai'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () => Navigator.pop(ctx, 'foto'),
+            icon: const Icon(Icons.camera_alt_outlined, size: 16),
+            label: const Text('Foto & Selesai'),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primaryGreen,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Ya, Selesai'),
           ),
         ],
       ),
     );
 
-    if (confirm != true) return;
+    if (option == null || option == 'batal' || !mounted) return;
+
+    String? proofUrl;
+    if (option == 'foto') {
+      final pickerRes = await ResikImagePickerDialog.show(context);
+      if (!mounted) return;
+      if (pickerRes != null && !pickerRes.isDeleted) {
+        proofUrl = await SupabaseService.instance.uploadLaporanPhoto(
+          filePath: pickerRes.filePath,
+          fileBytes: pickerRes.fileBytes,
+          fileName: pickerRes.fileName,
+        );
+        if (proofUrl == null) {
+          final isBlob = pickerRes.filePath != null && pickerRes.filePath!.startsWith('blob:');
+          proofUrl = (!isBlob && pickerRes.filePath != null && pickerRes.filePath!.length <= 500)
+              ? pickerRes.filePath
+              : pickerRes.fileName;
+        }
+      }
+    }
 
     try {
       await SupabaseService.instance.updatePickupStatus(
         _activeTask!.idPickup!,
         'completed',
         idPetugas: user?.idUsers,
+        proofPhoto: proofUrl,
       );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Tugas berhasil diselesaikan! Data telah diperbarui.'),
+            content: Text('Tugas berhasil diselesaikan! Bukti penjemputan berhasil disimpan.'),
             backgroundColor: AppColors.primaryGreen,
           ),
         );
@@ -314,14 +341,7 @@ class PetugasDashboardScreenState extends State<PetugasDashboardScreen> {
                               ),
                             ],
                           ),
-                          const Text(
-                            'Prioritas FIFO',
-                            style: TextStyle(
-                              color: Color(0xFFC7EBD6),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
+
                         ],
                       ),
                       const SizedBox(height: 16),
@@ -495,23 +515,6 @@ class PetugasDashboardScreenState extends State<PetugasDashboardScreen> {
                             fontSize: 14.5,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE8F5E9),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFA5D6A7)),
-                          ),
-                          child: const Text(
-                            'FIFO: Terlama Dulu',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF2E7D32),
-                            ),
                           ),
                         ),
                       ],

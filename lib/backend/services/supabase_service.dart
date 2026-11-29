@@ -1747,12 +1747,37 @@ class SupabaseService
   }
 
   @override
-  Future<void> updatePickupStatus(int idPickup, String newStatus, {int? idPetugas}) async {
+  Future<void> updatePickupStatus(
+    int idPickup,
+    String newStatus, {
+    int? idPetugas,
+    String? proofPhoto,
+  }) async {
     if (_client != null) {
       try {
         final updateMap = <String, dynamic>{'status': newStatus};
         if (idPetugas != null && idPetugas > 0) {
           updateMap['id_petugas'] = idPetugas;
+        }
+
+        if (proofPhoto != null && proofPhoto.isNotEmpty) {
+          String existingPhoto = '';
+          try {
+            final res = await _client!
+                .from('Pickup_req')
+                .select('photo')
+                .eq('id_pickup', idPickup)
+                .maybeSingle();
+            if (res != null && res['photo'] != null) {
+              existingPhoto = res['photo'].toString();
+            }
+          } catch (_) {}
+
+          final wargaPart = existingPhoto.contains('|||')
+              ? existingPhoto.split('|||')[0].trim()
+              : existingPhoto.trim();
+          final combined = '$wargaPart|||$proofPhoto';
+          updateMap['photo'] = combined.length > 500 ? proofPhoto : combined;
         }
 
         try {
@@ -1795,9 +1820,19 @@ class SupabaseService
       (p) => p.idPickup == idPickup,
     );
     if (index != -1) {
-      _fallbackPickupRequests[index] = _fallbackPickupRequests[index].copyWith(
+      final current = _fallbackPickupRequests[index];
+      String? newPhoto = current.photo;
+      if (proofPhoto != null && proofPhoto.isNotEmpty) {
+        final currentPhoto = current.photo ?? '';
+        final wargaPart = currentPhoto.contains('|||')
+            ? currentPhoto.split('|||')[0].trim()
+            : currentPhoto.trim();
+        newPhoto = '$wargaPart|||$proofPhoto';
+      }
+      _fallbackPickupRequests[index] = current.copyWith(
         status: newStatus,
-        idPetugas: idPetugas ?? _fallbackPickupRequests[index].idPetugas,
+        idPetugas: idPetugas ?? current.idPetugas,
+        photo: newPhoto,
       );
     }
     pickupVersion.value++;
