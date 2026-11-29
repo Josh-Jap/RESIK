@@ -11,12 +11,13 @@ class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key, this.onNavigateTab});
 
   @override
-  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+  State<AdminDashboardScreen> createState() => AdminDashboardScreenState();
 }
 
-class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+class AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final SupabaseService _supabaseService = SupabaseService.instance;
   List<PickupReqModel> _recentReports = [];
+  int _totalReportsCount = 0;
   int _completedCount = 0;
   int _pendingCount = 0;
   bool _isLoading = false;
@@ -24,11 +25,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    _supabaseService.pickupVersion.addListener(_onPickupChanged);
     _loadDashboardData();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _promptHousingIfFirstTime();
     });
   }
+
+  void _onPickupChanged() {
+    if (mounted) _loadDashboardData();
+  }
+
+  @override
+  void dispose() {
+    _supabaseService.pickupVersion.removeListener(_onPickupChanged);
+    super.dispose();
+  }
+
+  Future<void> refreshData() => _loadDashboardData();
 
   void _promptHousingIfFirstTime() async {
     // 1. Cek penyimpanan lokal permanen (SharedPreferences)
@@ -113,17 +127,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       final reports = await _supabaseService.getAllPickupRequests();
 
       final completed = reports
-          .where(
-            (r) =>
-                r.status?.toLowerCase() == 'completed' ||
-                r.status?.toLowerCase() == 'selesai',
-          )
+          .where((r) => r.statusLabel == 'Selesai')
           .length;
       final pending = reports.length - completed;
 
       if (mounted) {
         setState(() {
           _recentReports = reports.take(3).toList();
+          _totalReportsCount = reports.length;
           _completedCount = completed;
           _pendingCount = pending;
           _isLoading = false;
@@ -252,8 +263,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
                           _buildStatCol(
-                            '${_recentReports.length}',
-                            'Laporan aktif',
+                            '$_totalReportsCount',
+                            'Total laporan',
                             onTap: () => widget.onNavigateTab?.call(1, filter: 'Semua'),
                           ),
                           Container(

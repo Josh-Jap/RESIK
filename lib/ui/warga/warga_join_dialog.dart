@@ -75,8 +75,20 @@ class _WargaJoinDialogState extends State<WargaJoinDialog> {
 
     setState(() => _isLoading = true);
 
-    final user = SupabaseService.instance.currentUser;
-    final userId = user?.idUsers ?? 5;
+    final user = await SupabaseService.instance.ensureCurrentUserSynced();
+    final userId = user?.idUsers ?? 0;
+    if (userId <= 0) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sesi akun tidak valid. Silakan login ulang.'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+      return;
+    }
     final success = await SupabaseService.instance.joinHousingForUser(
       userId,
       code,

@@ -11,26 +11,38 @@ class WargaDashboardScreen extends StatefulWidget {
   const WargaDashboardScreen({super.key, this.onNavigateTab});
 
   @override
-  State<WargaDashboardScreen> createState() => _WargaDashboardScreenState();
+  State<WargaDashboardScreen> createState() => WargaDashboardScreenState();
 }
 
-class _WargaDashboardScreenState extends State<WargaDashboardScreen> {
+class WargaDashboardScreenState extends State<WargaDashboardScreen> {
   String _userName = 'Warga';
   String _housingName = 'lingkungan Anda';
   int _totalLaporan = 0;
   int _selesai = 0;
   int _diproses = 0;
   List<PickupReqModel> _recentRequests = [];
-  static bool _hasPromptedJoinOnLogin = false;
 
   @override
   void initState() {
     super.initState();
+    SupabaseService.instance.pickupVersion.addListener(_onPickupChanged);
     _loadData();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _promptJoinHousingIfFirstTime();
     });
   }
+
+  void _onPickupChanged() {
+    if (mounted) _loadData();
+  }
+
+  @override
+  void dispose() {
+    SupabaseService.instance.pickupVersion.removeListener(_onPickupChanged);
+    super.dispose();
+  }
+
+  Future<void> refreshData() => _loadData();
 
   void _promptJoinHousingIfFirstTime() async {
     final user = SupabaseService.instance.currentUser;
@@ -49,7 +61,7 @@ class _WargaDashboardScreenState extends State<WargaDashboardScreen> {
   }
 
   Future<void> _loadData() async {
-    final user = SupabaseService.instance.currentUser;
+    final user = await SupabaseService.instance.ensureCurrentUserSynced();
     if (user != null) {
       final name = user.nameUsers.isNotEmpty
           ? user.nameUsers
@@ -57,10 +69,10 @@ class _WargaDashboardScreenState extends State<WargaDashboardScreen> {
       final houseName = user.housing?.nameHouse.isNotEmpty == true
           ? user.housing!.nameHouse
           : 'lingkungan Anda';
-      final userId = user.idUsers ?? 5;
-      final requests = await SupabaseService.instance.getPickupRequestsByUserId(
-        userId,
-      );
+      final userId = user.idUsers;
+      final requests = (userId != null && userId > 0)
+          ? await SupabaseService.instance.getPickupRequestsByUserId(userId)
+          : <PickupReqModel>[];
       if (mounted) {
         setState(() {
           _userName = name;
@@ -68,10 +80,10 @@ class _WargaDashboardScreenState extends State<WargaDashboardScreen> {
           _totalLaporan = requests.length;
           _recentRequests = requests.take(3).toList();
           _selesai = requests
-              .where((r) => r.status == 'completed' || r.status == 'selesai')
+              .where((r) => r.statusLabel == 'Selesai')
               .length;
           _diproses = requests
-              .where((r) => r.status == 'in_progress' || r.status == 'diproses')
+              .where((r) => r.statusLabel == 'Diproses')
               .length;
         });
       }
@@ -240,11 +252,16 @@ class _WargaDashboardScreenState extends State<WargaDashboardScreen> {
                       child: _buildQuickAction(
                         icon: Icons.assignment_add,
                         label: 'Buat\nLaporan',
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const WargaBuatLaporanScreen(),
-                          ),
-                        ),
+                        onTap: () async {
+                          final created = await Navigator.of(context).push<bool>(
+                            MaterialPageRoute(
+                              builder: (_) => const WargaBuatLaporanScreen(),
+                            ),
+                          );
+                          if (created == true && mounted) {
+                            await _loadData();
+                          }
+                        },
                       ),
                     ),
                     const SizedBox(width: 10),

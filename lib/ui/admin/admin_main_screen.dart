@@ -20,6 +20,14 @@ class AdminMainScreen extends StatefulWidget {
 class _AdminMainScreenState extends State<AdminMainScreen> {
   late int _currentIndex;
   String _laporanFilter = 'Semua';
+  final GlobalKey<AdminDashboardScreenState> _dashboardKey =
+      GlobalKey<AdminDashboardScreenState>();
+  final GlobalKey<AdminLaporanScreenState> _laporanKey =
+      GlobalKey<AdminLaporanScreenState>();
+  final GlobalKey<AdminSampahScreenState> _sampahKey =
+      GlobalKey<AdminSampahScreenState>();
+  final GlobalKey<AdminJadwalScreenState> _jadwalKey =
+      GlobalKey<AdminJadwalScreenState>();
 
   @override
   void initState() {
@@ -34,18 +42,31 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
       }
       _currentIndex = index;
     });
+    if (index == 0) {
+      _dashboardKey.currentState?.refreshData();
+    } else if (index == 1) {
+      if (filter != null) {
+        _laporanKey.currentState?.setFilter(filter);
+      }
+      _laporanKey.currentState?.refreshReports();
+    } else if (index == 2) {
+      _sampahKey.currentState?.refreshData();
+    } else if (index == 3) {
+      _jadwalKey.currentState?.refreshSchedules();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final screens = [
-      AdminDashboardScreen(onNavigateTab: _onTabSelected),
+      AdminDashboardScreen(key: _dashboardKey, onNavigateTab: _onTabSelected),
       AdminLaporanScreen(
+        key: _laporanKey,
         initialFilter: _laporanFilter,
         onNavigateTab: _onTabSelected,
       ),
-      const AdminSampahScreen(),
-      const AdminJadwalScreen(),
+      AdminSampahScreen(key: _sampahKey, onNavigateTab: _onTabSelected),
+      AdminJadwalScreen(key: _jadwalKey, onNavigateTab: _onTabSelected),
       const AdminPetugasScreen(),
       const AdminAkunScreen(),
       const AdminPaymentScreen(),

@@ -10,10 +10,10 @@ class WargaJadwalScreen extends StatefulWidget {
   const WargaJadwalScreen({super.key, this.onNavigateTab});
 
   @override
-  State<WargaJadwalScreen> createState() => _WargaJadwalScreenState();
+  State<WargaJadwalScreen> createState() => WargaJadwalScreenState();
 }
 
-class _WargaJadwalScreenState extends State<WargaJadwalScreen> {
+class WargaJadwalScreenState extends State<WargaJadwalScreen> {
   DateTime _selectedDate = DateTime.now();
   List<ScheduleModel> _schedules = [];
   bool _isLoading = true;
@@ -31,8 +31,21 @@ class _WargaJadwalScreenState extends State<WargaJadwalScreen> {
   @override
   void initState() {
     super.initState();
+    SupabaseService.instance.scheduleVersion.addListener(_onScheduleChanged);
     _loadSchedules();
   }
+
+  void _onScheduleChanged() {
+    if (mounted) _loadSchedules();
+  }
+
+  @override
+  void dispose() {
+    SupabaseService.instance.scheduleVersion.removeListener(_onScheduleChanged);
+    super.dispose();
+  }
+
+  Future<void> refreshSchedules() => _loadSchedules();
 
   Future<void> _loadSchedules() async {
     setState(() => _isLoading = true);
@@ -50,36 +63,9 @@ class _WargaJadwalScreenState extends State<WargaJadwalScreen> {
   }
 
   List<ScheduleModel> get _filteredSchedules {
-    final selectedDayName = _dayNamesFull[_selectedDate.weekday % 7].toLowerCase();
-    final d2 = _selectedDate.day.toString().padLeft(2, '0');
-    final m2 = _selectedDate.month.toString().padLeft(2, '0');
-    final y4 = _selectedDate.year.toString();
-
-    final dateIso = '$y4-$m2-$d2';
-    final dateSlash1 = '${_selectedDate.day}/${_selectedDate.month}/$y4';
-    final dateSlash2 = '$d2/$m2/$y4';
-
-    final matched = _schedules.where((s) {
-      if (s.date != null && s.date!.trim().isNotEmpty) {
-        final d = s.date!.trim();
-        if (d == dateIso || d == dateSlash1 || d == dateSlash2 || d.contains(dateIso)) {
-          return true;
-        }
-      }
-      if (s.day != null && s.day!.trim().isNotEmpty) {
-        final day = s.day!.trim().toLowerCase();
-        if (day == selectedDayName || day.contains(selectedDayName) || selectedDayName.contains(day)) {
-          return true;
-        }
-      }
-      if ((s.date == null || s.date!.trim().isEmpty || s.date == 'Pilih tanggal') &&
-          (s.day == null || s.day!.trim().isEmpty)) {
-        return true;
-      }
-      return false;
-    }).toList();
-
-    return matched;
+    return _schedules
+        .where((s) => ScheduleModel.matchesDate(s, _selectedDate))
+        .toList();
   }
 
   @override

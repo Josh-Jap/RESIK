@@ -48,10 +48,22 @@ class _AdminBuatLaporanScreenState extends State<AdminBuatLaporanScreen> {
       return;
     }
 
-    final currentUser = SupabaseService.instance.currentUser;
-    final userId = currentUser?.idUsers ?? 1;
-
     setState(() => _isUploading = true);
+
+    final currentUser = await SupabaseService.instance.ensureCurrentUserSynced();
+    final userId = currentUser?.idUsers ?? 0;
+    if (userId <= 0) {
+      if (mounted) {
+        setState(() => _isUploading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sesi akun Admin tidak valid. Silakan login ulang.'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+      return;
+    }
 
     String? photoUrl;
     if (_hasPhoto && _photoName != null) {
@@ -60,7 +72,12 @@ class _AdminBuatLaporanScreenState extends State<AdminBuatLaporanScreen> {
         fileBytes: _photoBytes,
         fileName: _photoName!,
       );
-      photoUrl ??= _photoPath ?? _photoName;
+      if (photoUrl == null) {
+        final localFallback = _photoPath ?? _photoName;
+        photoUrl = (localFallback != null && localFallback.length <= 500)
+            ? localFallback
+            : _photoName;
+      }
     }
 
     final newReq = PickupReqModel(
@@ -70,6 +87,7 @@ class _AdminBuatLaporanScreenState extends State<AdminBuatLaporanScreen> {
       status: 'pending',
       photo: photoUrl,
       pickupDate: DateTime.now(),
+      user: currentUser,
     );
 
     try {

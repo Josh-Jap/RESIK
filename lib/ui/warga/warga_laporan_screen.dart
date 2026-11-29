@@ -37,8 +37,21 @@ class WargaLaporanScreenState extends State<WargaLaporanScreen> {
     if (widget.initialFilter != null) {
       _selectedFilter = widget.initialFilter!;
     }
+    SupabaseService.instance.pickupVersion.addListener(_onPickupChanged);
     _loadReports();
   }
+
+  void _onPickupChanged() {
+    if (mounted) _loadReports();
+  }
+
+  @override
+  void dispose() {
+    SupabaseService.instance.pickupVersion.removeListener(_onPickupChanged);
+    super.dispose();
+  }
+
+  Future<void> refreshReports() => _loadReports();
 
   @override
   void didUpdateWidget(covariant WargaLaporanScreen oldWidget) {
@@ -52,33 +65,38 @@ class WargaLaporanScreenState extends State<WargaLaporanScreen> {
 
   Future<void> _loadReports() async {
     setState(() => _isLoading = true);
-    final user = SupabaseService.instance.currentUser;
-    final userId = user?.idUsers;
+    try {
+      final user = await SupabaseService.instance.ensureCurrentUserSynced();
+      final userId = user?.idUsers;
 
-    List<PickupReqModel> reqs;
-    if (userId != null && userId > 0) {
-      reqs = await SupabaseService.instance.getPickupRequestsByUserId(userId);
-    } else {
-      reqs = await SupabaseService.instance.getAllPickupRequests();
-    }
+      List<PickupReqModel> reqs = [];
+      if (userId != null && userId > 0) {
+        reqs = await SupabaseService.instance.getPickupRequestsByUserId(userId);
+      }
 
-    if (mounted) {
-      setState(() {
-        _reports = reqs.map((r) {
-          return {
-            'id': r.idPickup,
-            'title': r.tipePickup ?? 'Laporan',
-            'location': r.lokasi ?? '-',
-            'desc': r.description,
-            'time': r.tanggalPickup ?? '-',
-            'status': r.status ?? 'pending',
-            'statusLabel': r.statusLabel,
-            'photo': r.photo,
-            'icon': Icons.delete_outline_rounded,
-          };
-        }).toList();
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _reports = reqs.map((r) {
+            final isSelesai = r.statusLabel == 'Selesai';
+            return {
+              'id': r.idPickup,
+              'title': r.tipePickup ?? 'Laporan',
+              'location': r.shortLocation,
+              'desc': r.description,
+              'time': r.tanggalPickup ?? '-',
+              'status': r.status ?? 'pending',
+              'statusLabel': r.statusLabel,
+              'photo': r.photo,
+              'icon': isSelesai
+                  ? Icons.eco_outlined
+                  : Icons.delete_outline_rounded,
+            };
+          }).toList();
+          _isLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -96,12 +114,14 @@ class WargaLaporanScreenState extends State<WargaLaporanScreen> {
       floatingActionButton: FloatingActionButton(
         heroTag: 'fab_laporan_warga',
         onPressed: () async {
-          await Navigator.of(context).push(
+          final created = await Navigator.of(context).push<bool>(
             MaterialPageRoute(
               builder: (context) => const WargaBuatLaporanScreen(),
             ),
           );
-          _loadReports();
+          if (created == true || mounted) {
+            await _loadReports();
+          }
         },
         backgroundColor: AppColors.primaryGreen,
         elevation: 3,

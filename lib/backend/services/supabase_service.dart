@@ -41,6 +41,12 @@ class SupabaseService
 
   static const String _sessionPrefsKey = 'saved_user_session';
 
+  // Reactive version notifiers untuk sinkronisasi otomatis antar tab & role
+  final ValueNotifier<int> pickupVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> scheduleVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> wasteLogVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> paymentVersion = ValueNotifier<int>(0);
+
   // Active user session
   UserModel? _currentUser;
   @override
@@ -50,6 +56,82 @@ class SupabaseService
   void setCurrentUser(UserModel? user) {
     _currentUser = user;
     _saveSessionToPrefs(user);
+  }
+
+  /// Memastikan sesi pengguna aktif memiliki id_users yang valid dari tabel User Supabase
+  Future<UserModel?> ensureCurrentUserSynced() async {
+    if (_currentUser == null) {
+      await restoreSession();
+    }
+
+    if (_currentUser == null && _client?.auth.currentUser?.email != null) {
+      final authUser = _client!.auth.currentUser!;
+      final email = authUser.email!.trim().toLowerCase();
+      final dbUser = await getUserByEmail(email);
+      if (dbUser != null) {
+        _currentUser = dbUser;
+        await _saveSessionToPrefs(_currentUser);
+        return _currentUser;
+      }
+      final metaName =
+          (authUser.userMetadata?['name'] as String?)?.trim().isNotEmpty == true
+          ? (authUser.userMetadata!['name'] as String).trim()
+          : email.split('@').first;
+      final metaRole =
+          (authUser.userMetadata?['role'] as String?)?.trim().isNotEmpty == true
+          ? (authUser.userMetadata!['role'] as String).trim()
+          : 'warga';
+      _currentUser = UserModel(
+        nameUsers: metaName,
+        email: email,
+        role: metaRole,
+      );
+    }
+
+    final user = _currentUser;
+    if (user == null) return null;
+
+    if (_client != null && (user.idUsers == null || user.idUsers! <= 0)) {
+      final cleanEmail = user.email?.trim().toLowerCase();
+      if (cleanEmail != null && cleanEmail.isNotEmpty) {
+        final existing = await getUserByEmail(cleanEmail);
+        if (existing != null &&
+            existing.idUsers != null &&
+            existing.idUsers! > 0) {
+          _currentUser = existing;
+          await _saveSessionToPrefs(_currentUser);
+          return _currentUser;
+        }
+        final inserted = await _insertUserToTable(user);
+        if (inserted != null &&
+            inserted.idUsers != null &&
+            inserted.idUsers! > 0) {
+          _currentUser = inserted;
+          await _saveSessionToPrefs(_currentUser);
+          return _currentUser;
+        }
+      }
+    }
+
+    if (_client != null &&
+        _currentUser!.housing == null &&
+        _currentUser!.idHouse != null) {
+      final h = await getHousingById(_currentUser!.idHouse!);
+      if (h != null) {
+        _currentUser = _currentUser!.copyWith(housing: h);
+        await _saveSessionToPrefs(_currentUser);
+      }
+    }
+
+    return _currentUser;
+  }
+
+  bool _isMissingColumnError(Object error) {
+    final msg = error.toString().toLowerCase();
+    return msg.contains('pgrst204') ||
+        msg.contains('42703') ||
+        msg.contains('could not find the') ||
+        (msg.contains('column') && msg.contains('does not exist'));
   }
 
   Future<void> _saveSessionToPrefs(UserModel? user) async {
@@ -806,6 +888,9 @@ class SupabaseService
         debugPrint('Supabase _insertUserToTable attempt failed: $e');
       }
     }
+    if (user.email != null && user.email!.trim().isNotEmpty) {
+      return await getUserByEmail(user.email!);
+    }
     return null;
   }
 
@@ -1014,6 +1099,8 @@ class SupabaseService
 
     final lookupEmail =
         (currentEmail ?? _currentUser?.email)?.trim().toLowerCase();
+    final oldName = _currentUser?.nameUsers.trim();
+    final isPetugas = (_currentUser?.role ?? '').toLowerCase() == 'petugas';
 
     if (_client != null) {
       if (updates.isNotEmpty) {
@@ -1036,6 +1123,23 @@ class SupabaseService
                   .ilike('email', lookupEmail);
             } catch (_) {}
           }
+        }
+      }
+
+      if (isPetugas &&
+          name != null &&
+          name.trim().isNotEmpty &&
+          oldName != null &&
+          oldName.isNotEmpty &&
+          oldName != name.trim()) {
+        try {
+          await _client!
+              .from('Schedule')
+              .update({'officer': name.trim()})
+              .eq('officer', oldName);
+          scheduleVersion.value++;
+        } catch (e) {
+          debugPrint('Sync Schedule officer rename skipped: $e');
         }
       }
 
@@ -1184,6 +1288,48 @@ class SupabaseService
   // PICKUP REQUEST CRUD (IPickupService)
   // ==========================================
 
+  List<PickupReqModel> _dedupePickupRequests(List<PickupReqModel> list) {
+    final seenIds = <int>{};
+    final result = <PickupReqModel>[];
+    for (final item in list) {
+      final id = item.idPickup;
+      if (id != null) {
+        if (!seenIds.add(id)) continue;
+      }
+      result.add(item);
+    }
+    return result;
+  }
+
+  Future<List<PickupReqModel>> _enrichPickupUsers(
+    List<PickupReqModel> list,
+  ) async {
+    if (_client == null || list.every((r) => r.user != null)) return list;
+    try {
+      final userIds = list
+          .where((r) => r.user == null && r.idUsers > 0)
+          .map((r) => r.idUsers)
+          .toSet()
+          .toList();
+      if (userIds.isEmpty) return list;
+
+      final res = await _client!
+          .from('User')
+          .select('*')
+          .inFilter('id_users', userIds);
+      final userMap = <int, UserModel>{};
+      for (final row in (res as List)) {
+        final u = UserModel.fromMap(row as Map<String, dynamic>);
+        if (u.idUsers != null) userMap[u.idUsers!] = u;
+      }
+      return list
+          .map((r) => r.user == null ? r.copyWith(user: userMap[r.idUsers]) : r)
+          .toList();
+    } catch (_) {
+      return list;
+    }
+  }
+
   @override
   Future<List<PickupReqModel>> getAllPickupRequests() async {
     if (_client != null) {
@@ -1191,10 +1337,14 @@ class SupabaseService
         final response = await _client!
             .from('Pickup_req')
             .select('*, User(*)')
-            .order('pickup_date', ascending: false);
-        final list = (response as List)
-            .map((item) => PickupReqModel.fromMap(item))
-            .toList();
+            .order('pickup_date', ascending: false)
+            .order('id_pickup', ascending: false);
+        final list = _dedupePickupRequests(
+          (response as List).map((item) => PickupReqModel.fromMap(item)).toList(),
+        );
+        _fallbackPickupRequests
+          ..clear()
+          ..addAll(list);
         return list;
       } catch (e) {
         debugPrint(
@@ -1204,32 +1354,42 @@ class SupabaseService
           final response = await _client!
               .from('Pickup_req')
               .select('*')
-              .order('pickup_date', ascending: false);
-          final list = (response as List)
-              .map((item) => PickupReqModel.fromMap(item))
-              .toList();
+              .order('pickup_date', ascending: false)
+              .order('id_pickup', ascending: false);
+          final rawList = _dedupePickupRequests(
+            (response as List)
+                .map((item) => PickupReqModel.fromMap(item))
+                .toList(),
+          );
+          final list = await _enrichPickupUsers(rawList);
+          _fallbackPickupRequests
+            ..clear()
+            ..addAll(list);
           return list;
         } catch (e2) {
-          debugPrint('Supabase getAllPickupRequests fallback: $e2');
+          debugPrint('Supabase getAllPickupRequests error: $e2');
         }
       }
     }
 
-    return List.from(_fallbackPickupRequests);
+    return _dedupePickupRequests(List.from(_fallbackPickupRequests));
   }
 
   @override
   Future<List<PickupReqModel>> getPickupRequestsByUserId(int userId) async {
+    if (userId <= 0) return [];
+
     if (_client != null) {
       try {
         final response = await _client!
             .from('Pickup_req')
             .select('*, User(*)')
             .eq('id_users', userId)
-            .order('pickup_date', ascending: false);
-        final list = (response as List)
-            .map((item) => PickupReqModel.fromMap(item))
-            .toList();
+            .order('pickup_date', ascending: false)
+            .order('id_pickup', ascending: false);
+        final list = _dedupePickupRequests(
+          (response as List).map((item) => PickupReqModel.fromMap(item)).toList(),
+        );
         return list;
       } catch (e) {
         debugPrint(
@@ -1240,44 +1400,98 @@ class SupabaseService
               .from('Pickup_req')
               .select('*')
               .eq('id_users', userId)
-              .order('pickup_date', ascending: false);
-          final list = (response as List)
-              .map((item) => PickupReqModel.fromMap(item))
-              .toList();
-          return list;
+              .order('pickup_date', ascending: false)
+              .order('id_pickup', ascending: false);
+          final rawList = _dedupePickupRequests(
+            (response as List)
+                .map((item) => PickupReqModel.fromMap(item))
+                .toList(),
+          );
+          return await _enrichPickupUsers(rawList);
         } catch (e2) {
-          debugPrint('Supabase getPickupRequestsByUserId fallback: $e2');
+          debugPrint('Supabase getPickupRequestsByUserId error: $e2');
         }
       }
     }
 
-    return _fallbackPickupRequests.where((r) => r.idUsers == userId).toList();
+    return _dedupePickupRequests(
+      _fallbackPickupRequests.where((r) => r.idUsers == userId).toList(),
+    );
   }
 
   @override
   Future<PickupReqModel> createPickupRequest(PickupReqModel request) async {
-    if (_client != null) {
-      try {
-        final res = await _client!
-            .from('Pickup_req')
-            .insert(request.toMap())
-            .select('*, User(*)')
-            .single();
-        final created = PickupReqModel.fromMap(res);
-        _fallbackPickupRequests.insert(0, created);
-        return created;
-      } catch (e) {
-        debugPrint('Supabase createPickupRequest fallback: $e');
-      }
+    var effectiveUserId = request.idUsers;
+    if (effectiveUserId <= 0) {
+      final synced = await ensureCurrentUserSynced();
+      effectiveUserId = synced?.idUsers ?? 0;
+    }
+    if (effectiveUserId <= 0) {
+      throw Exception(
+        'ID pengguna tidak valid. Silakan keluar dan masuk kembali sebelum mengirim laporan.',
+      );
     }
 
-    final user = request.user ?? await getUserById(request.idUsers);
-    final created = request.copyWith(
-      idPickup: _fallbackPickupRequests.length + 1,
-      user: user,
+    final normalizedRequest = request.copyWith(
+      idPickup: null,
+      idUsers: effectiveUserId,
       pickupDate: request.pickupDate ?? DateTime.now(),
+      status: (request.status == null || request.status!.trim().isEmpty)
+          ? 'pending'
+          : request.status,
+    );
+    final insertPayload = normalizedRequest.toInsertMap();
+
+    if (_client != null) {
+      Map<String, dynamic>? insertedRow;
+      Object? lastError;
+
+      try {
+        insertedRow = await _client!
+            .from('Pickup_req')
+            .insert(insertPayload)
+            .select('*, User(*)')
+            .single();
+      } catch (e) {
+        debugPrint('Supabase createPickupRequest with join failed: $e');
+        lastError = e;
+        try {
+          insertedRow = await _client!
+              .from('Pickup_req')
+              .insert(insertPayload)
+              .select('*')
+              .single();
+        } catch (e2) {
+          debugPrint('Supabase createPickupRequest plain insert failed: $e2');
+          lastError = e2;
+        }
+      }
+
+      if (insertedRow == null) {
+        throw Exception('Gagal menyimpan laporan ke Supabase: $lastError');
+      }
+
+      var created = PickupReqModel.fromMap(insertedRow);
+      if (created.user == null) {
+        final u = request.user ?? await getUserById(effectiveUserId);
+        if (u != null) created = created.copyWith(user: u);
+      }
+
+      _fallbackPickupRequests.removeWhere(
+        (r) => r.idPickup != null && r.idPickup == created.idPickup,
+      );
+      _fallbackPickupRequests.insert(0, created);
+      pickupVersion.value++;
+      return created;
+    }
+
+    final user = request.user ?? await getUserById(effectiveUserId);
+    final created = normalizedRequest.copyWith(
+      idPickup: DateTime.now().millisecondsSinceEpoch,
+      user: user,
     );
     _fallbackPickupRequests.insert(0, created);
+    pickupVersion.value++;
     return created;
   }
 
@@ -1319,12 +1533,20 @@ class SupabaseService
   Future<void> updatePickupStatus(int idPickup, String newStatus) async {
     if (_client != null) {
       try {
-        await _client!
+        final res = await _client!
             .from('Pickup_req')
             .update({'status': newStatus})
-            .eq('id_pickup', idPickup);
+            .eq('id_pickup', idPickup)
+            .select('id_pickup, status')
+            .maybeSingle();
+        if (res == null) {
+          throw Exception(
+            'Laporan #$idPickup tidak ditemukan atau ditolak oleh izin database (RLS).',
+          );
+        }
       } catch (e) {
-        debugPrint('Supabase updatePickupStatus fallback: $e');
+        debugPrint('Supabase updatePickupStatus error: $e');
+        throw Exception('Gagal memperbarui status laporan di Supabase: $e');
       }
     }
 
@@ -1336,6 +1558,7 @@ class SupabaseService
         status: newStatus,
       );
     }
+    pickupVersion.value++;
   }
 
   @override
@@ -1344,10 +1567,12 @@ class SupabaseService
       try {
         await _client!.from('Pickup_req').delete().eq('id_pickup', idPickup);
       } catch (e) {
-        debugPrint('Supabase deletePickupRequest fallback: $e');
+        debugPrint('Supabase deletePickupRequest error: $e');
+        throw Exception('Gagal menghapus laporan di Supabase: $e');
       }
     }
     _fallbackPickupRequests.removeWhere((p) => p.idPickup == idPickup);
+    pickupVersion.value++;
   }
 
   // ==========================================
@@ -1415,19 +1640,35 @@ class SupabaseService
 
   @override
   Future<PaymentModel> createPayment(PaymentModel payment) async {
+    final insertPayload = payment.toMap()..remove('id_payments');
     if (_client != null) {
+      Map<String, dynamic>? res;
+      Object? lastErr;
       try {
-        final res = await _client!
+        res = await _client!
             .from('Payments')
-            .insert(payment.toMap())
+            .insert(insertPayload)
             .select('*, User(*)')
             .single();
-        final created = PaymentModel.fromMap(res);
-        _fallbackPayments.insert(0, created);
-        return created;
       } catch (e) {
-        debugPrint('Supabase createPayment fallback: $e');
+        lastErr = e;
+        try {
+          res = await _client!
+              .from('Payments')
+              .insert(insertPayload)
+              .select('*')
+              .single();
+        } catch (e2) {
+          lastErr = e2;
+        }
       }
+      if (res == null) {
+        throw Exception('Gagal menyimpan pembayaran ke Supabase: $lastErr');
+      }
+      final created = PaymentModel.fromMap(res);
+      _fallbackPayments.insert(0, created);
+      paymentVersion.value++;
+      return created;
     }
 
     final user = payment.user ?? await getUserById(payment.idUsers);
@@ -1437,6 +1678,7 @@ class SupabaseService
       paidAt: payment.paidAt ?? DateTime.now(),
     );
     _fallbackPayments.insert(0, created);
+    paymentVersion.value++;
     return created;
   }
 
@@ -1474,6 +1716,19 @@ class SupabaseService
   // SCHEDULE SERVICE
   // ==========================================
 
+  List<ScheduleModel> _dedupeSchedules(List<ScheduleModel> list) {
+    final seenIds = <int>{};
+    final result = <ScheduleModel>[];
+    for (final item in list) {
+      final id = item.idSchedule;
+      if (id != null) {
+        if (!seenIds.add(id)) continue;
+      }
+      result.add(item);
+    }
+    return result;
+  }
+
   Future<List<ScheduleModel>> getAllSchedules() async {
     // 1. Coba ambil dari Supabase tabel "Schedule"
     if (_client != null) {
@@ -1482,9 +1737,9 @@ class SupabaseService
             .from('Schedule')
             .select()
             .order('id_schedule', ascending: false);
-        final list = (res as List)
-            .map((i) => ScheduleModel.fromMap(i))
-            .toList();
+        final list = _dedupeSchedules(
+          (res as List).map((i) => ScheduleModel.fromMap(i)).toList(),
+        );
         _fallbackSchedules
           ..clear()
           ..addAll(list);
@@ -1507,7 +1762,9 @@ class SupabaseService
       final savedStr = prefs.getString('local_resik_schedules');
       if (savedStr != null && savedStr.isNotEmpty) {
         final List decoded = jsonDecode(savedStr);
-        final list = decoded.map((i) => ScheduleModel.fromMap(i)).toList();
+        final list = _dedupeSchedules(
+          decoded.map((i) => ScheduleModel.fromMap(i)).toList(),
+        );
         return list;
       }
     } catch (e) {
@@ -1515,21 +1772,31 @@ class SupabaseService
     }
 
     // 3. Fallback memori
-    return List.from(_fallbackSchedules);
+    return _dedupeSchedules(List.from(_fallbackSchedules));
   }
 
   Future<ScheduleModel> createSchedule(ScheduleModel schedule) async {
     ScheduleModel? created;
 
     if (_client != null) {
-      final fullMap = schedule.toMap();
+      final withOfficerId = schedule.toMap()..remove('id_schedule');
+      final withoutOfficerId = Map<String, dynamic>.from(withOfficerId)
+        ..remove('id_users');
       final minimalMap = <String, dynamic>{
         'time': schedule.time,
         'area': schedule.area,
         'type': schedule.type,
         'status': schedule.status,
       };
-      for (final payload in [fullMap, minimalMap]) {
+
+      final attempts = <Map<String, dynamic>>[
+        withOfficerId,
+        if (withOfficerId.containsKey('id_users')) withoutOfficerId,
+        minimalMap,
+      ];
+
+      Object? lastError;
+      for (final payload in attempts) {
         try {
           final res = await _client!
               .from('Schedule')
@@ -1540,7 +1807,15 @@ class SupabaseService
           break;
         } catch (e) {
           debugPrint('Supabase createSchedule attempt failed: $e');
+          lastError = e;
+          if (!_isMissingColumnError(e)) {
+            break;
+          }
         }
+      }
+
+      if (created == null) {
+        throw Exception('Gagal menyimpan jadwal ke Supabase: $lastError');
       }
     }
 
@@ -1562,24 +1837,38 @@ class SupabaseService
       debugPrint('Save local schedules error: $e');
     }
 
+    scheduleVersion.value++;
     return created;
   }
 
   Future<void> updateScheduleStatus(int idSchedule, String newStatus) async {
+    ScheduleModel? updatedFromDb;
     if (_client != null) {
       try {
-        await _client!
+        final res = await _client!
             .from('Schedule')
             .update({'status': newStatus})
-            .eq('id_schedule', idSchedule);
+            .eq('id_schedule', idSchedule)
+            .select()
+            .maybeSingle();
+        if (res == null) {
+          throw Exception(
+            'Jadwal #$idSchedule tidak ditemukan atau pembaruan ditolak oleh izin database (RLS).',
+          );
+        }
+        updatedFromDb = ScheduleModel.fromMap(res);
       } catch (e) {
-        debugPrint('Supabase updateScheduleStatus: $e');
+        debugPrint('Supabase updateScheduleStatus error: $e');
+        throw Exception('Gagal memperbarui status jadwal di Supabase: $e');
       }
     }
 
     final idx = _fallbackSchedules.indexWhere((s) => s.idSchedule == idSchedule);
     if (idx != -1) {
-      _fallbackSchedules[idx] = _fallbackSchedules[idx].copyWith(status: newStatus);
+      _fallbackSchedules[idx] =
+          updatedFromDb ?? _fallbackSchedules[idx].copyWith(status: newStatus);
+    } else if (updatedFromDb != null) {
+      _fallbackSchedules.insert(0, updatedFromDb);
     }
 
     try {
@@ -1590,7 +1879,7 @@ class SupabaseService
         final updatedList = decoded.map((item) {
           final s = ScheduleModel.fromMap(item as Map<String, dynamic>);
           if (s.idSchedule == idSchedule) {
-            return s.copyWith(status: newStatus);
+            return updatedFromDb ?? s.copyWith(status: newStatus);
           }
           return s;
         }).toList();
@@ -1602,6 +1891,8 @@ class SupabaseService
     } catch (e) {
       debugPrint('Update local schedules error: $e');
     }
+
+    scheduleVersion.value++;
   }
 
   Future<void> deleteSchedule(dynamic idSchedule) async {
@@ -1615,7 +1906,8 @@ class SupabaseService
             .delete()
             .eq('id_schedule', idSchedule);
       } catch (e) {
-        debugPrint('Supabase deleteSchedule: $e');
+        debugPrint('Supabase deleteSchedule error: $e');
+        throw Exception('Gagal menghapus jadwal di Supabase: $e');
       }
     }
 
@@ -1627,17 +1919,23 @@ class SupabaseService
     // 3. Hapus dari penyimpanan lokal SharedPreferences
     try {
       final prefs = await SharedPreferences.getInstance();
-      final currentList = await getAllSchedules();
-      final updatedList = currentList
-          .where((s) => s.idSchedule.toString() != idSchedule.toString())
-          .toList();
-      await prefs.setString(
-        'local_resik_schedules',
-        jsonEncode(updatedList.map((s) => s.toMap()).toList()),
-      );
+      final savedStr = prefs.getString('local_resik_schedules');
+      if (savedStr != null && savedStr.isNotEmpty) {
+        final List decoded = jsonDecode(savedStr);
+        final updatedList = decoded
+            .map((i) => ScheduleModel.fromMap(i as Map<String, dynamic>))
+            .where((s) => s.idSchedule.toString() != idSchedule.toString())
+            .toList();
+        await prefs.setString(
+          'local_resik_schedules',
+          jsonEncode(updatedList.map((s) => s.toMap()).toList()),
+        );
+      }
     } catch (e) {
       debugPrint('Delete local schedule error: $e');
     }
+
+    scheduleVersion.value++;
   }
 
   // ==========================================
@@ -1653,7 +1951,7 @@ class SupabaseService
     String? notes,
   }) async {
     final now = DateTime.now();
-    final logData = {
+    final logData = <String, dynamic>{
       'area': area,
       'organik_kg': organikKg,
       'non_organik_kg': nonOrganikKg,
@@ -1661,7 +1959,9 @@ class SupabaseService
       'created_at': now.toIso8601String(),
       'officer_name': officerName ?? _currentUser?.nameUsers ?? 'Petugas',
       ...?idSchedule != null ? {'id_schedule': idSchedule} : null,
-      ...?notes != null ? {'notes': notes} : null,
+      ...?notes != null && notes.trim().isNotEmpty
+          ? {'notes': notes.trim()}
+          : null,
     };
 
     if (_client != null) {
@@ -1672,13 +1972,25 @@ class SupabaseService
         'total_kg': organikKg + nonOrganikKg,
         'created_at': now.toIso8601String(),
       };
+      bool inserted = false;
+      Object? lastError;
       for (final payload in [logData, minimalLog]) {
         try {
-          await _client!.from('Waste_log').insert(payload);
+          await _client!.from('Waste_log').insert(payload).select().single();
+          inserted = true;
           break;
         } catch (e) {
           debugPrint('Supabase recordWasteReport attempt failed: $e');
+          lastError = e;
+          if (!_isMissingColumnError(e)) {
+            break;
+          }
         }
+      }
+      if (!inserted) {
+        throw Exception(
+          'Gagal menyimpan hasil timbangan ke Supabase: $lastError',
+        );
       }
     }
 
@@ -1700,8 +2012,12 @@ class SupabaseService
       debugPrint('Save local waste logs error: $e');
     }
 
-    if (idSchedule != null) {
+    wasteLogVersion.value++;
+
+    if (idSchedule != null && idSchedule > 0) {
       await updateScheduleStatus(idSchedule, 'Selesai');
+    } else if (idSchedule != null) {
+      throw Exception('ID jadwal tidak valid sehingga status tidak dapat disimpan.');
     }
   }
 

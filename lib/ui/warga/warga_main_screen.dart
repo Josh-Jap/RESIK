@@ -19,6 +19,12 @@ class WargaMainScreen extends StatefulWidget {
 class _WargaMainScreenState extends State<WargaMainScreen> {
   late int _currentIndex;
   String _laporanFilter = 'Semua';
+  final GlobalKey<WargaDashboardScreenState> _dashboardKey =
+      GlobalKey<WargaDashboardScreenState>();
+  final GlobalKey<WargaLaporanScreenState> _laporanKey =
+      GlobalKey<WargaLaporanScreenState>();
+  final GlobalKey<WargaJadwalScreenState> _jadwalKey =
+      GlobalKey<WargaJadwalScreenState>();
 
   @override
   void initState() {
@@ -33,17 +39,28 @@ class _WargaMainScreenState extends State<WargaMainScreen> {
       }
       _currentIndex = index;
     });
+    if (index == 0) {
+      _dashboardKey.currentState?.refreshData();
+    } else if (index == 1) {
+      if (filter != null) {
+        _laporanKey.currentState?.setFilter(filter);
+      }
+      _laporanKey.currentState?.refreshReports();
+    } else if (index == 2) {
+      _jadwalKey.currentState?.refreshSchedules();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final screens = [
-      WargaDashboardScreen(onNavigateTab: _onTabSelected),
+      WargaDashboardScreen(key: _dashboardKey, onNavigateTab: _onTabSelected),
       WargaLaporanScreen(
+        key: _laporanKey,
         initialFilter: _laporanFilter,
         onNavigateTab: _onTabSelected,
       ),
-      WargaJadwalScreen(onNavigateTab: _onTabSelected),
+      WargaJadwalScreen(key: _jadwalKey, onNavigateTab: _onTabSelected),
       WargaPetugasScreen(onNavigateTab: _onTabSelected),
       WargaProfilScreen(onNavigateTab: _onTabSelected),
       WargaPembayaranScreen(onNavigateTab: _onTabSelected),

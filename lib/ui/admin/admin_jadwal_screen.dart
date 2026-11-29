@@ -11,10 +11,10 @@ class AdminJadwalScreen extends StatefulWidget {
   const AdminJadwalScreen({super.key, this.onNavigateTab});
 
   @override
-  State<AdminJadwalScreen> createState() => _AdminJadwalScreenState();
+  State<AdminJadwalScreen> createState() => AdminJadwalScreenState();
 }
 
-class _AdminJadwalScreenState extends State<AdminJadwalScreen> {
+class AdminJadwalScreenState extends State<AdminJadwalScreen> {
   DateTime _selectedDate = DateTime.now();
   bool _isLoading = true;
   List<ScheduleModel> _allSchedules = [];
@@ -32,8 +32,21 @@ class _AdminJadwalScreenState extends State<AdminJadwalScreen> {
   @override
   void initState() {
     super.initState();
+    SupabaseService.instance.scheduleVersion.addListener(_onScheduleChanged);
     _loadSchedules();
   }
+
+  void _onScheduleChanged() {
+    if (mounted) _loadSchedules();
+  }
+
+  @override
+  void dispose() {
+    SupabaseService.instance.scheduleVersion.removeListener(_onScheduleChanged);
+    super.dispose();
+  }
+
+  Future<void> refreshSchedules() => _loadSchedules();
 
   Future<void> _loadSchedules() async {
     setState(() => _isLoading = true);
@@ -52,38 +65,9 @@ class _AdminJadwalScreenState extends State<AdminJadwalScreen> {
   }
 
   List<ScheduleModel> get _filteredSchedules {
-    final selectedDayName = _dayNamesFull[_selectedDate.weekday % 7].toLowerCase();
-    final d2 = _selectedDate.day.toString().padLeft(2, '0');
-    final m2 = _selectedDate.month.toString().padLeft(2, '0');
-    final y4 = _selectedDate.year.toString();
-
-    // Support ISO format (YYYY-MM-DD), D/M/YYYY, and DD/MM/YYYY
-    final dateIso = '$y4-$m2-$d2';
-    final dateSlash1 = '${_selectedDate.day}/${_selectedDate.month}/$y4';
-    final dateSlash2 = '$d2/$m2/$y4';
-
-    final matched = _allSchedules.where((s) {
-      if (s.date != null && s.date!.trim().isNotEmpty) {
-        final d = s.date!.trim();
-        if (d == dateIso || d == dateSlash1 || d == dateSlash2 || d.contains(dateIso)) {
-          return true;
-        }
-      }
-      if (s.day != null && s.day!.trim().isNotEmpty) {
-        final day = s.day!.trim().toLowerCase();
-        if (day == selectedDayName || day.contains(selectedDayName) || selectedDayName.contains(day)) {
-          return true;
-        }
-      }
-      // If schedule doesn't specify a date or day, it represents a daily recurring schedule
-      if ((s.date == null || s.date!.trim().isEmpty || s.date == 'Pilih tanggal') &&
-          (s.day == null || s.day!.trim().isEmpty)) {
-        return true;
-      }
-      return false;
-    }).toList();
-
-    return matched;
+    return _allSchedules
+        .where((s) => ScheduleModel.matchesDate(s, _selectedDate))
+        .toList();
   }
 
   void _confirmDeleteSchedule(ScheduleModel item) {
@@ -333,7 +317,7 @@ class _AdminJadwalScreenState extends State<AdminJadwalScreen> {
                               ],
                             ),
                           ),
-                          _buildStatusBadge(item.status),
+                          _buildStatusBadge(item.normalizedStatusLabel),
                           const SizedBox(width: 6),
                           InkWell(
                             onTap: () => _confirmDeleteSchedule(item),

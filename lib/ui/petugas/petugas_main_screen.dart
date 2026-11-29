@@ -17,6 +17,10 @@ class PetugasMainScreen extends StatefulWidget {
 class _PetugasMainScreenState extends State<PetugasMainScreen> {
   late int _currentIndex;
   String _laporanFilter = 'Semua';
+  final GlobalKey<PetugasDashboardScreenState> _dashboardKey =
+      GlobalKey<PetugasDashboardScreenState>();
+  final GlobalKey<PetugasLaporanScreenState> _laporanKey =
+      GlobalKey<PetugasLaporanScreenState>();
   final GlobalKey<PetugasJadwalScreenState> _jadwalKey =
       GlobalKey<PetugasJadwalScreenState>();
 
@@ -33,7 +37,14 @@ class _PetugasMainScreenState extends State<PetugasMainScreen> {
       }
       _currentIndex = index;
     });
-    if (index == 2) {
+    if (index == 0) {
+      _dashboardKey.currentState?.refreshData();
+    } else if (index == 1) {
+      if (filter != null) {
+        _laporanKey.currentState?.setFilter(filter);
+      }
+      _laporanKey.currentState?.refreshReports();
+    } else if (index == 2) {
       _jadwalKey.currentState?.refreshSchedules();
     }
   }
@@ -41,8 +52,9 @@ class _PetugasMainScreenState extends State<PetugasMainScreen> {
   @override
   Widget build(BuildContext context) {
     final screens = [
-      PetugasDashboardScreen(onNavigateTab: _onTabSelected),
+      PetugasDashboardScreen(key: _dashboardKey, onNavigateTab: _onTabSelected),
       PetugasLaporanScreen(
+        key: _laporanKey,
         initialFilter: _laporanFilter,
         onNavigateTab: _onTabSelected,
       ),

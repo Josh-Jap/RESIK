@@ -38,8 +38,21 @@ class AdminLaporanScreenState extends State<AdminLaporanScreen> {
     if (widget.initialFilter != null) {
       _selectedFilter = widget.initialFilter!;
     }
+    _supabaseService.pickupVersion.addListener(_onPickupChanged);
     _fetchSupabaseReports();
   }
+
+  void _onPickupChanged() {
+    if (mounted) _fetchSupabaseReports();
+  }
+
+  @override
+  void dispose() {
+    _supabaseService.pickupVersion.removeListener(_onPickupChanged);
+    super.dispose();
+  }
+
+  Future<void> refreshReports() => _fetchSupabaseReports();
 
   @override
   void didUpdateWidget(covariant AdminLaporanScreen oldWidget) {
@@ -64,7 +77,7 @@ class AdminLaporanScreenState extends State<AdminLaporanScreen> {
               'id': item.idPickup,
               'title': item.category ?? 'Pengaduan Sampah',
               'location': reporter,
-              'time': 'Baru saja',
+              'time': item.tanggalPickup ?? 'Baru saja',
               'status': item.status ?? 'pending',
               'statusLabel': statusLabel,
               'photo': item.photo,
@@ -332,7 +345,9 @@ class AdminLaporanScreenState extends State<AdminLaporanScreen> {
                                       ],
                                     ),
                                   ),
-                                  _buildStatusBadge(item['status']),
+                                  _buildStatusBadge(
+                                    item['statusLabel'] ?? 'Baru',
+                                  ),
                                 ],
                               ),
                             ),

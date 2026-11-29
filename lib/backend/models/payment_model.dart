@@ -44,7 +44,7 @@ class PaymentModel {
 
   Map<String, dynamic> toMap() {
     return {
-      if (idPayments != null) 'id_payments': idPayments,
+      if (idPayments != null && idPayments! > 0) 'id_payments': idPayments,
       'id_users': idUsers,
       'qris_reference': qrisReference,
       'paid_at': paidAt?.toIso8601String(),

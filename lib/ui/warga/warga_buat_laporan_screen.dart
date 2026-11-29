@@ -48,43 +48,75 @@ class _WargaBuatLaporanScreenState extends State<WargaBuatLaporanScreen> {
       return;
     }
 
-    final user = SupabaseService.instance.currentUser;
-    final idUsers = user?.idUsers ?? 5;
-
     setState(() => _isUploading = true);
 
-    String? photoUrl;
-    if (_hasPhoto && _photoName != null) {
-      photoUrl = await SupabaseService.instance.uploadLaporanPhoto(
-        filePath: _photoPath,
-        fileBytes: _photoBytes,
-        fileName: _photoName!,
-      );
-      // Jika upload storage belum aktif/offline, simpan nama/path lokalnya sebagai fallback
-      photoUrl ??= _photoPath ?? _photoName;
-    }
+    try {
+      final user = await SupabaseService.instance.ensureCurrentUserSynced();
+      final idUsers = user?.idUsers;
+      if (idUsers == null || idUsers <= 0) {
+        if (mounted) {
+          setState(() => _isUploading = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Sesi akun tidak valid. Silakan keluar dan masuk kembali sebelum mengirim laporan.',
+              ),
+              backgroundColor: AppColors.danger,
+            ),
+          );
+        }
+        return;
+      }
 
-    await SupabaseService.instance.createPickupRequest(
-      PickupReqModel(
-        idPickup: 0,
-        description: '$location - $desc',
-        idUsers: idUsers,
-        category: 'Laporan Warga',
-        status: 'pending',
-        photo: photoUrl,
-        pickupDate: DateTime.now(),
-      ),
-    );
+      String? photoUrl;
+      if (_hasPhoto && _photoName != null) {
+        photoUrl = await SupabaseService.instance.uploadLaporanPhoto(
+          filePath: _photoPath,
+          fileBytes: _photoBytes,
+          fileName: _photoName!,
+        );
+        // Jika upload storage belum aktif/offline, simpan nama/path pendek lokalnya sebagai fallback
+        if (photoUrl == null) {
+          final localFallback = _photoPath ?? _photoName;
+          photoUrl = (localFallback != null && localFallback.length <= 500)
+              ? localFallback
+              : _photoName;
+        }
+      }
 
-    if (mounted) {
-      setState(() => _isUploading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Laporan Anda berhasil dikirim ke Petugas Pengangkut!'),
-          backgroundColor: AppColors.primaryGreen,
+      await SupabaseService.instance.createPickupRequest(
+        PickupReqModel(
+          description: '$location - $desc',
+          idUsers: idUsers,
+          category: 'Laporan Warga',
+          status: 'pending',
+          photo: photoUrl,
+          pickupDate: DateTime.now(),
+          user: user,
         ),
       );
-      Navigator.of(context).pop();
+
+      if (mounted) {
+        setState(() => _isUploading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Laporan Anda berhasil dikirim ke Petugas Pengangkut!'),
+            backgroundColor: AppColors.primaryGreen,
+          ),
+        );
+        Navigator.of(context).pop(true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isUploading = false);
+        final msg = e.toString().replaceFirst('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal mengirim laporan: $msg'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
     }
   }
 

@@ -33,47 +33,69 @@ class _PetugasDetailLaporanScreenState
   Future<void> _handleAccept() async {
     final reportId = widget.reportData?['id'];
     setState(() => _isProcessing = true);
-    if (reportId != null) {
-      await SupabaseService.instance.updatePickupStatus(
-        reportId,
-        'in_progress',
+    try {
+      if (reportId != null) {
+        await SupabaseService.instance.updatePickupStatus(
+          reportId,
+          'in_progress',
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _status = 'in_progress';
+        _isProcessing = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Laporan diterima! Silakan ambil sampah dan unggah bukti selesai.',
+          ),
+          backgroundColor: AppColors.primaryGreen,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isProcessing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menerima laporan: ${e.toString().replaceFirst('Exception: ', '')}'),
+          backgroundColor: AppColors.danger,
+        ),
       );
     }
-    if (!mounted) return;
-    setState(() {
-      _status = 'in_progress';
-      _isProcessing = false;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Laporan diterima! Silakan ambil sampah dan unggah bukti selesai.',
-        ),
-        backgroundColor: AppColors.primaryGreen,
-      ),
-    );
   }
 
   Future<void> _handleComplete() async {
     final reportId = widget.reportData?['id'];
     setState(() => _isProcessing = true);
-    if (reportId != null) {
-      await SupabaseService.instance.updatePickupStatus(reportId, 'completed');
-    }
-    if (!mounted) return;
-    setState(() {
-      _status = 'completed';
-      _isProcessing = false;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Tugas selesai! Bukti penjemputan sampah berhasil disimpan.',
+    try {
+      if (reportId != null) {
+        await SupabaseService.instance.updatePickupStatus(reportId, 'completed');
+      }
+      if (!mounted) return;
+      setState(() {
+        _status = 'completed';
+        _isProcessing = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tugas selesai! Bukti penjemputan sampah berhasil disimpan.',
+          ),
+          backgroundColor: AppColors.primaryGreen,
         ),
-        backgroundColor: AppColors.primaryGreen,
-      ),
-    );
-    Navigator.of(context).pop(true);
+      );
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isProcessing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal menyelesaikan laporan: ${e.toString().replaceFirst('Exception: ', '')}'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
   }
 
   @override

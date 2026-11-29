@@ -36,8 +36,15 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
     if (widget.initialFilter != null) {
       _selectedFilter = widget.initialFilter!;
     }
+    SupabaseService.instance.pickupVersion.addListener(_onPickupChanged);
     _fetchReports();
   }
+
+  void _onPickupChanged() {
+    if (mounted) _fetchReports();
+  }
+
+  Future<void> refreshReports() => _fetchReports();
 
   @override
   void didUpdateWidget(covariant PetugasLaporanScreen oldWidget) {
@@ -65,7 +72,7 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
               'location': item.description.contains(' - ')
                   ? item.description.split(' - ').first
                   : (item.user?.nameUsers ?? 'Area Perumahan'),
-              'time': 'Baru saja',
+              'time': item.tanggalPickup ?? 'Baru saja',
               'status': item.status ?? 'pending',
               'statusLabel': item.statusLabel,
               'icon': isSelesai
@@ -86,6 +93,7 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
 
   @override
   void dispose() {
+    SupabaseService.instance.pickupVersion.removeListener(_onPickupChanged);
     _searchController.dispose();
     super.dispose();
   }

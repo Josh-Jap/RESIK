@@ -23,7 +23,9 @@ class _AdminTambahJadwalScreenState extends State<AdminTambahJadwalScreen> {
   final _notesController = TextEditingController();
 
   final List<String> _officers = ['Pilih petugas pengangkutan'];
+  final List<UserModel> _petugasUsers = [];
   bool _isLoadingOfficers = true;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -37,11 +39,13 @@ class _AdminTambahJadwalScreenState extends State<AdminTambahJadwalScreen> {
       if (mounted) {
         setState(() {
           _officers.clear();
+          _petugasUsers.clear();
           _officers.add('Pilih petugas pengangkutan');
           for (final p in list) {
             final name = p.nameUsers.trim();
             if (name.isNotEmpty && !_officers.contains(name)) {
               _officers.add(name);
+              _petugasUsers.add(p);
             }
           }
           _isLoadingOfficers = false;
@@ -74,6 +78,16 @@ class _AdminTambahJadwalScreenState extends State<AdminTambahJadwalScreen> {
     const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
     final dayStr = pickedDate != null ? dayNames[pickedDate.weekday % 7] : null;
 
+    UserModel? matchedPetugas;
+    if (_selectedOfficer != 'Pilih petugas pengangkutan') {
+      for (final p in _petugasUsers) {
+        if (p.nameUsers.trim() == _selectedOfficer) {
+          matchedPetugas = p;
+          break;
+        }
+      }
+    }
+
     final newSchedule = {
       'time': _selectedTime,
       'area': area,
@@ -84,25 +98,38 @@ class _AdminTambahJadwalScreenState extends State<AdminTambahJadwalScreen> {
       'officer': _selectedOfficer != 'Pilih petugas pengangkutan'
           ? _selectedOfficer
           : null,
+      if (matchedPetugas?.idUsers != null) 'id_users': matchedPetugas!.idUsers,
       'notes': _notesController.text.trim(),
     };
 
+    setState(() => _isSaving = true);
     try {
-      await SupabaseService.instance.createSchedule(
+      final created = await SupabaseService.instance.createSchedule(
         ScheduleModel.fromMap(newSchedule),
       );
-    } catch (_) {}
+      widget.onScheduleAdded?.call(created.toMap());
 
-    widget.onScheduleAdded?.call(newSchedule);
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Jadwal pengangkutan berhasil ditambahkan!'),
-          backgroundColor: AppColors.primaryGreen,
-        ),
-      );
-      Navigator.of(context).pop(newSchedule);
+      if (mounted) {
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Jadwal pengangkutan berhasil ditambahkan!'),
+            backgroundColor: AppColors.primaryGreen,
+          ),
+        );
+        Navigator.of(context).pop(created.toMap());
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        final msg = e.toString().replaceFirst('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal menambahkan jadwal: $msg'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
     }
   }
 
@@ -536,7 +563,7 @@ class _AdminTambahJadwalScreenState extends State<AdminTambahJadwalScreen> {
                     child: SizedBox(
                       height: 46,
                       child: ElevatedButton(
-                        onPressed: _saveSchedule,
+                        onPressed: _isSaving ? null : _saveSchedule,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primaryGreen,
                           foregroundColor: Colors.white,

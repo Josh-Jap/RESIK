@@ -78,8 +78,20 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
       return;
     }
 
-    final user = SupabaseService.instance.currentUser;
-    final userId = user?.idUsers ?? 1;
+    final user = await SupabaseService.instance.ensureCurrentUserSynced();
+    final userId = user?.idUsers;
+    if (userId == null || userId <= 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sesi akun tidak valid. Silakan login ulang.'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
     final orderId = 'RSK-${DateTime.now().millisecondsSinceEpoch}-$userId';
 
     final result = await Navigator.of(context).push<bool>(
@@ -95,17 +107,30 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
     );
 
     if (result == true) {
-      await SupabaseService.instance.createPayment(
-        PaymentModel(
-          idPayments: 0,
-          idUsers: userId,
-          month: monthName,
-          year: 2026,
-          amount: _tarifIuran,
-          paidAt: DateTime.now(),
-          qrisReference: orderId,
-        ),
-      );
+      try {
+        await SupabaseService.instance.createPayment(
+          PaymentModel(
+            idUsers: userId,
+            month: monthName,
+            year: 2026,
+            amount: _tarifIuran,
+            paidAt: DateTime.now(),
+            qrisReference: orderId,
+          ),
+        );
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.danger,
+              content: Text(
+                'Gagal menyimpan pembayaran: ${e.toString().replaceFirst('Exception: ', '')}',
+              ),
+            ),
+          );
+        }
+        return;
+      }
 
       setState(() {
         _months[index]['status'] = 'lunas';

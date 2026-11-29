@@ -9,10 +9,10 @@ class AdminSampahScreen extends StatefulWidget {
   const AdminSampahScreen({super.key, this.onNavigateTab});
 
   @override
-  State<AdminSampahScreen> createState() => _AdminSampahScreenState();
+  State<AdminSampahScreen> createState() => AdminSampahScreenState();
 }
 
-class _AdminSampahScreenState extends State<AdminSampahScreen> {
+class AdminSampahScreenState extends State<AdminSampahScreen> {
   // 0: Hari, 1: Minggu, 2: Bulan
   int _selectedPeriod = 0;
   bool _isLoading = true;
@@ -21,8 +21,21 @@ class _AdminSampahScreenState extends State<AdminSampahScreen> {
   @override
   void initState() {
     super.initState();
+    SupabaseService.instance.wasteLogVersion.addListener(_onWasteLogChanged);
     _loadWasteData();
   }
+
+  void _onWasteLogChanged() {
+    if (mounted) _loadWasteData();
+  }
+
+  @override
+  void dispose() {
+    SupabaseService.instance.wasteLogVersion.removeListener(_onWasteLogChanged);
+    super.dispose();
+  }
+
+  Future<void> refreshData() => _loadWasteData();
 
   Future<void> _loadWasteData() async {
     setState(() => _isLoading = true);
@@ -75,8 +88,9 @@ class _AdminSampahScreenState extends State<AdminSampahScreen> {
     List<Map<String, dynamic>> filtered = _wasteLogs.where((log) {
       final dateStr = log['created_at']?.toString();
       if (dateStr == null) return false;
-      final logDate = DateTime.tryParse(dateStr);
-      if (logDate == null) return false;
+      final parsed = DateTime.tryParse(dateStr);
+      if (parsed == null) return false;
+      final logDate = parsed.toLocal();
 
       if (periodIndex == 0) {
         // Hari ini

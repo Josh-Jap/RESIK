@@ -31,7 +31,18 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
   @override
   void initState() {
     super.initState();
+    SupabaseService.instance.scheduleVersion.addListener(_onScheduleChanged);
     _loadSchedules();
+  }
+
+  void _onScheduleChanged() {
+    if (mounted) _loadSchedules();
+  }
+
+  @override
+  void dispose() {
+    SupabaseService.instance.scheduleVersion.removeListener(_onScheduleChanged);
+    super.dispose();
   }
 
   Future<void> refreshSchedules() => _loadSchedules();
@@ -39,6 +50,7 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
   Future<void> _loadSchedules() async {
     setState(() => _isLoading = true);
     try {
+      await SupabaseService.instance.ensureCurrentUserSynced();
       final list = await SupabaseService.instance.getAllSchedules();
       if (mounted) {
         setState(() {
@@ -52,19 +64,25 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
   }
 
   bool _isCompletedStatus(String status) {
-    final s = status.trim().toLowerCase();
-    return s == 'selesai' || s == 'completed';
+    return ScheduleModel.isCompletedStatus(status);
   }
 
   bool _matchesLoggedInPetugas(ScheduleModel s) {
+    final currentUser = SupabaseService.instance.currentUser;
+    if (s.idUsers != null &&
+        s.idUsers! > 0 &&
+        currentUser?.idUsers != null &&
+        currentUser!.idUsers! > 0) {
+      return s.idUsers == currentUser.idUsers;
+    }
+
     final officer = s.officer?.trim() ?? '';
     if (officer.isEmpty ||
-        officer.toLowerCase() == 'pilih petugas pengangkutan') {
+        officer.toLowerCase() == 'pilih petugas pengangkutan' ||
+        officer.toLowerCase() == 'semua petugas') {
       return true;
     }
-    final currentName =
-        SupabaseService.instance.currentUser?.nameUsers.trim().toLowerCase() ??
-            '';
+    final currentName = currentUser?.nameUsers.trim().toLowerCase() ?? '';
     if (currentName.isEmpty) return true;
     return officer.toLowerCase() == currentName ||
         officer.toLowerCase().contains(currentName) ||
@@ -72,38 +90,10 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
   }
 
   List<ScheduleModel> get _filteredSchedules {
-    final selectedDayName = _dayNamesFull[_selectedDate.weekday % 7].toLowerCase();
-    final d2 = _selectedDate.day.toString().padLeft(2, '0');
-    final m2 = _selectedDate.month.toString().padLeft(2, '0');
-    final y4 = _selectedDate.year.toString();
-
-    final dateIso = '$y4-$m2-$d2';
-    final dateSlash1 = '${_selectedDate.day}/${_selectedDate.month}/$y4';
-    final dateSlash2 = '$d2/$m2/$y4';
-
-    final matched = _schedules.where((s) {
+    return _schedules.where((s) {
       if (!_matchesLoggedInPetugas(s)) return false;
-
-      if (s.date != null && s.date!.trim().isNotEmpty) {
-        final d = s.date!.trim();
-        if (d == dateIso || d == dateSlash1 || d == dateSlash2 || d.contains(dateIso)) {
-          return true;
-        }
-      }
-      if (s.day != null && s.day!.trim().isNotEmpty) {
-        final day = s.day!.trim().toLowerCase();
-        if (day == selectedDayName || day.contains(selectedDayName) || selectedDayName.contains(day)) {
-          return true;
-        }
-      }
-      if ((s.date == null || s.date!.trim().isEmpty || s.date == 'Pilih tanggal') &&
-          (s.day == null || s.day!.trim().isEmpty)) {
-        return true;
-      }
-      return false;
+      return ScheduleModel.matchesDate(s, _selectedDate);
     }).toList();
-
-    return matched;
   }
 
   void _showTimbangSampahDialog(ScheduleModel schedule) {
@@ -111,9 +101,13 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
     final nonOrganikController = TextEditingController();
     final notesController = TextEditingController();
 
+    bool isSubmitting = false;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (modalCtx, setModalState) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: const [
@@ -242,59 +236,109 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: isSubmitting ? null : () => Navigator.of(ctx).pop(),
             child: const Text('Batal'),
           ),
           ElevatedButton(
-            onPressed: () async {
-              final org = double.tryParse(
-                    organikController.text.trim().replaceAll(',', '.'),
-                  ) ??
-                  0.0;
-              final non = double.tryParse(
-                    nonOrganikController.text.trim().replaceAll(',', '.'),
-                  ) ??
-                  0.0;
+            onPressed: isSubmitting
+                ? null
+                : () async {
+                    final org = double.tryParse(
+                          organikController.text.trim().replaceAll(',', '.'),
+                        ) ??
+                        0.0;
+                    final non = double.tryParse(
+                          nonOrganikController.text.trim().replaceAll(',', '.'),
+                        ) ??
+                        0.0;
 
-              if (org <= 0 && non <= 0) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Masukkan minimal berat salah satu jenis sampah!'),
-                    backgroundColor: AppColors.danger,
-                  ),
-                );
-                return;
-              }
+                    if (org <= 0 && non <= 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Masukkan minimal berat salah satu jenis sampah!',
+                          ),
+                          backgroundColor: AppColors.danger,
+                        ),
+                      );
+                      return;
+                    }
 
-              Navigator.of(ctx).pop();
+                    if (schedule.idSchedule == null ||
+                        schedule.idSchedule! <= 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Jadwal belum tersinkron ke database Supabase. Silakan muat ulang halaman.',
+                          ),
+                          backgroundColor: AppColors.danger,
+                        ),
+                      );
+                      return;
+                    }
 
-              await SupabaseService.instance.recordWasteReport(
-                area: schedule.area,
-                organikKg: org,
-                nonOrganikKg: non,
-                idSchedule: schedule.idSchedule,
-                notes: notesController.text.trim(),
-              );
+                    setModalState(() => isSubmitting = true);
 
-              await _loadSchedules();
+                    try {
+                      final currentUser = await SupabaseService.instance
+                          .ensureCurrentUserSynced();
+                      await SupabaseService.instance.recordWasteReport(
+                        area: schedule.area,
+                        organikKg: org,
+                        nonOrganikKg: non,
+                        idSchedule: schedule.idSchedule,
+                        officerName: currentUser?.nameUsers,
+                        notes: notesController.text.trim(),
+                      );
 
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Laporan sampah ${schedule.area} berhasil disimpan!'),
-                    backgroundColor: AppColors.primaryGreen,
-                  ),
-                );
-              }
-            },
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      await _loadSchedules();
+
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Tugas "${schedule.area}" selesai dan berhasil disimpan!',
+                            ),
+                            backgroundColor: AppColors.primaryGreen,
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (ctx.mounted) {
+                        setModalState(() => isSubmitting = false);
+                      }
+                      if (mounted) {
+                        final msg = e.toString().replaceFirst('Exception: ', '');
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Gagal menyelesaikan tugas: $msg'),
+                            backgroundColor: AppColors.danger,
+                          ),
+                        );
+                      }
+                    }
+                  },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primaryGreen,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
-            child: const Text('Simpan & Selesai'),
+            child: isSubmitting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('Simpan & Selesai'),
           ),
         ],
+      ),
       ),
     );
   }

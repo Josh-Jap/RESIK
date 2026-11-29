@@ -42,23 +42,48 @@ class PickupReqModel {
   }
 
   Map<String, dynamic> toMap() {
+    final safePhoto = (photo != null && photo!.trim().isNotEmpty)
+        ? (photo!.trim().length > 500
+              ? photo!.trim().substring(0, 500)
+              : photo!.trim())
+        : null;
     return {
-      if (idPickup != null) 'id_pickup': idPickup,
+      if (idPickup != null && idPickup! > 0) 'id_pickup': idPickup,
       'description': description,
       'id_users': idUsers,
       'pickup_date': (pickupDate ?? DateTime.now()).toIso8601String(),
       'status': status ?? 'pending',
       'category': category,
-      'photo': photo,
+      'photo': safePhoto,
     };
+  }
+
+  /// Map untuk operasi INSERT ke Supabase (tidak mengirim id_pickup agar identity auto-generate)
+  Map<String, dynamic> toInsertMap() {
+    final map = toMap();
+    map.remove('id_pickup');
+    return map;
   }
 
   /// Alias untuk kompatibilitas UI
   String? get tipePickup => category;
-  String? get lokasi => description;
-  String? get tanggalPickup => pickupDate != null
-      ? '${pickupDate!.day}/${pickupDate!.month}/${pickupDate!.year}'
-      : null;
+  String? get lokasi => shortLocation;
+  String get shortLocation {
+    if (description.contains(' - ')) {
+      return description.split(' - ').first.trim();
+    }
+    return description;
+  }
+
+  String? get tanggalPickup {
+    if (pickupDate == null) return null;
+    final local = pickupDate!.toLocal();
+    final d = local.day.toString().padLeft(2, '0');
+    final m = local.month.toString().padLeft(2, '0');
+    final h = local.hour.toString().padLeft(2, '0');
+    final min = local.minute.toString().padLeft(2, '0');
+    return '$d/$m/${local.year} · $h:$min';
+  }
 
   /// UI Status label matching the mockup: 'Baru', 'Diproses', 'Selesai'
   String get statusLabel {

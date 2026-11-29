@@ -10,18 +10,31 @@ class PetugasDashboardScreen extends StatefulWidget {
   const PetugasDashboardScreen({super.key, this.onNavigateTab});
 
   @override
-  State<PetugasDashboardScreen> createState() => _PetugasDashboardScreenState();
+  State<PetugasDashboardScreen> createState() => PetugasDashboardScreenState();
 }
 
-class _PetugasDashboardScreenState extends State<PetugasDashboardScreen> {
+class PetugasDashboardScreenState extends State<PetugasDashboardScreen> {
   List<PickupReqModel> _reports = [];
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
+    SupabaseService.instance.pickupVersion.addListener(_onPickupChanged);
     _loadData();
   }
+
+  void _onPickupChanged() {
+    if (mounted) _loadData();
+  }
+
+  @override
+  void dispose() {
+    SupabaseService.instance.pickupVersion.removeListener(_onPickupChanged);
+    super.dispose();
+  }
+
+  Future<void> refreshData() => _loadData();
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
@@ -62,12 +75,12 @@ class _PetugasDashboardScreenState extends State<PetugasDashboardScreen> {
         : 'Petugas';
     final housingName = user?.housing?.nameHouse ?? 'Perumahan';
 
-    final pendingCount = _reports.where((r) => r.status == 'pending').length;
+    final pendingCount = _reports.where((r) => r.statusLabel == 'Baru').length;
     final progressCount = _reports
-        .where((r) => r.status == 'in_progress')
+        .where((r) => r.statusLabel == 'Diproses')
         .length;
     final completedCount = _reports
-        .where((r) => r.status == 'completed')
+        .where((r) => r.statusLabel == 'Selesai')
         .length;
 
     final latestReport = _reports.isNotEmpty ? _reports.first : null;
@@ -324,7 +337,7 @@ class _PetugasDashboardScreenState extends State<PetugasDashboardScreen> {
                                             .first
                                       : (latestReport.user?.nameUsers ??
                                             'Area Perumahan'),
-                                  'time': 'Baru saja',
+                                  'time': latestReport.tanggalPickup ?? 'Baru saja',
                                   'desc': latestReport.description,
                                   'status': latestReport.status,
                                   'photo': latestReport.photo,
