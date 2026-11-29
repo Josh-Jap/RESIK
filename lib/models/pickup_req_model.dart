@@ -9,6 +9,7 @@ class PickupReqModel {
   status; // 'pending' (Baru), 'in_progress' (Diproses), 'completed' (Selesai), 'cancelled'
   final String? category;
   final String? photo;
+  final int? idPetugas;
   final UserModel? user;
 
   PickupReqModel({
@@ -19,6 +20,7 @@ class PickupReqModel {
     this.status = 'pending',
     this.category,
     this.photo,
+    this.idPetugas,
     this.user,
   });
 
@@ -35,6 +37,11 @@ class PickupReqModel {
       status: map['status'] as String? ?? 'pending',
       category: map['category'] as String?,
       photo: map['photo'] as String?,
+      idPetugas: map['id_petugas'] != null
+          ? int.tryParse(map['id_petugas'].toString())
+          : (map['officer_id'] != null
+              ? int.tryParse(map['officer_id'].toString())
+              : null),
       user: map['User'] != null && map['User'] is Map<String, dynamic>
           ? UserModel.fromMap(map['User'] as Map<String, dynamic>)
           : null,
@@ -42,23 +49,49 @@ class PickupReqModel {
   }
 
   Map<String, dynamic> toMap() {
+    final safePhoto = (photo != null && photo!.trim().isNotEmpty)
+        ? (photo!.trim().length > 500
+              ? photo!.trim().substring(0, 500)
+              : photo!.trim())
+        : null;
     return {
-      if (idPickup != null) 'id_pickup': idPickup,
+      if (idPickup != null && idPickup! > 0) 'id_pickup': idPickup,
       'description': description,
       'id_users': idUsers,
       'pickup_date': (pickupDate ?? DateTime.now()).toIso8601String(),
       'status': status ?? 'pending',
       'category': category,
-      'photo': photo,
+      'photo': safePhoto,
+      if (idPetugas != null && idPetugas! > 0) 'id_petugas': idPetugas,
     };
+  }
+
+  /// Map untuk operasi INSERT ke Supabase (tidak mengirim id_pickup agar identity auto-generate)
+  Map<String, dynamic> toInsertMap() {
+    final map = toMap();
+    map.remove('id_pickup');
+    return map;
   }
 
   /// Alias untuk kompatibilitas UI
   String? get tipePickup => category;
-  String? get lokasi => description;
-  String? get tanggalPickup => pickupDate != null
-      ? '${pickupDate!.day}/${pickupDate!.month}/${pickupDate!.year}'
-      : null;
+  String? get lokasi => shortLocation;
+  String get shortLocation {
+    if (description.contains(' - ')) {
+      return description.split(' - ').first.trim();
+    }
+    return description;
+  }
+
+  String? get tanggalPickup {
+    if (pickupDate == null) return null;
+    final local = pickupDate!.toLocal();
+    final d = local.day.toString().padLeft(2, '0');
+    final m = local.month.toString().padLeft(2, '0');
+    final h = local.hour.toString().padLeft(2, '0');
+    final min = local.minute.toString().padLeft(2, '0');
+    return '$d/$m/${local.year} · $h:$min';
+  }
 
   /// UI Status label matching the mockup: 'Baru', 'Diproses', 'Selesai'
   String get statusLabel {
@@ -87,6 +120,7 @@ class PickupReqModel {
     String? status,
     String? category,
     String? photo,
+    int? idPetugas,
     UserModel? user,
   }) {
     return PickupReqModel(
@@ -97,6 +131,7 @@ class PickupReqModel {
       status: status ?? this.status,
       category: category ?? this.category,
       photo: photo ?? this.photo,
+      idPetugas: idPetugas ?? this.idPetugas,
       user: user ?? this.user,
     );
   }

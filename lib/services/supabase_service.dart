@@ -632,10 +632,11 @@ class SupabaseService {
   }) async {
     final updates = <String, dynamic>{};
     if (name != null) updates['name_users'] = name;
-    if (phone != null)
+    if (phone != null) {
       updates['phone_num'] = num.tryParse(
         phone.replaceAll(RegExp(r'[^0-9]'), ''),
       );
+    }
     if (email != null) updates['email'] = email;
     if (password != null) updates['password'] = password;
 

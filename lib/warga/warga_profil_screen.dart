@@ -14,7 +14,7 @@ class WargaProfilScreen extends StatefulWidget {
 class _WargaProfilScreenState extends State<WargaProfilScreen> {
   String _name = 'Adiatma Fajaruddin';
   String _email = 'adiatma.resik@griya.com';
-  String _phone = '0812-4455-6677';
+  final String _phone = '0812-4455-6677';
   final String _housingName = 'Griya Asri Permai';
   final String _housingCode = 'GAP-RESIK-10';
   final String _housingAddress = 'Jl. Bougenville No. 12, CA';
@@ -486,7 +486,7 @@ class _WargaProfilScreenState extends State<WargaProfilScreen> {
           ),
           Switch(
             value: value,
-            activeColor: AppColors.primaryGreen,
+            activeThumbColor: AppColors.primaryGreen,
             onChanged: onChanged,
           ),
         ],

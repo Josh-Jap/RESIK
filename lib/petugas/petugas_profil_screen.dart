@@ -503,7 +503,7 @@ class _PetugasProfilScreenState extends State<PetugasProfilScreen> {
           ),
           Switch(
             value: value,
-            activeColor: AppColors.primaryGreen,
+            activeThumbColor: AppColors.primaryGreen,
             onChanged: onChanged,
           ),
         ],

@@ -60,6 +60,7 @@ class AppColors {
     0xFF245C4A,
   ); // #245C4A - Deep Green
 
-  // Destructive / Logout Action
+  // Warning & Destructive / Logout Action
+  static const Color warning = Color(0xFFD69E2E); // #D69E2E - Amber Warning
   static const Color danger = Color(0xFFC75C5C); // #C75C5C - Danger Red
 }

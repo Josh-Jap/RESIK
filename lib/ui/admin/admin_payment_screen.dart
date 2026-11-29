@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../../backend/backend.dart';
 import '../widgets/resik_avatar_badge.dart';
+import '../widgets/resik_pagination_bar.dart';
 
 class AdminPaymentScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -32,6 +33,9 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
   late List<String> _availableYears = _buildDynamicYears();
   String _selectedStatusFilter = 'Semua';
   final _searchController = TextEditingController();
+  String _sortOption = 'Nama A-Z'; // 'Nama A-Z', 'Nama Z-A', 'Status'
+  int _currentPage = 1;
+  int _pageSize = 10;
 
   List<String> _buildDynamicYears([List<PaymentModel> payments = const []]) {
     final currentYear = DateTime.now().year;
@@ -214,19 +218,46 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
 
   List<Map<String, dynamic>> get _filteredResidents {
     final query = _searchController.text.trim().toLowerCase();
-    return _residents.where((r) {
-      final matchesQuery =
-          query.isEmpty || (r['name'] as String).toLowerCase().contains(query);
+    final filtered = _residents.where((r) {
+      final matchesQuery = query.isEmpty ||
+          (r['name'] as String).toLowerCase().contains(query) ||
+          (r['status'] as String).toLowerCase().contains(query) ||
+          (r['date'] as String).toLowerCase().contains(query);
       final matchesStatus =
           _selectedStatusFilter == 'Semua' ||
           r['status'] == _selectedStatusFilter;
       return matchesQuery && matchesStatus;
     }).toList();
+
+    filtered.sort((a, b) {
+      final nameA = (a['name'] as String? ?? '').toLowerCase();
+      final nameB = (b['name'] as String? ?? '').toLowerCase();
+      if (_sortOption == 'Nama Z-A') {
+        return nameB.compareTo(nameA);
+      } else if (_sortOption == 'Status') {
+        final sA = a['status'] == 'Lunas' ? 0 : 1;
+        final sB = b['status'] == 'Lunas' ? 0 : 1;
+        final cmp = sA.compareTo(sB);
+        return cmp != 0 ? cmp : nameA.compareTo(nameB);
+      } else {
+        return nameA.compareTo(nameB);
+      }
+    });
+
+    return filtered;
   }
 
   @override
   Widget build(BuildContext context) {
     final list = _filteredResidents;
+    final totalItems = list.length;
+    final totalPages = totalItems == 0 ? 1 : (totalItems / _pageSize).ceil();
+    final safePage = _currentPage.clamp(1, totalPages);
+    final start = totalItems == 0 ? 0 : (safePage - 1) * _pageSize;
+    final end = totalItems == 0
+        ? 0
+        : (start + _pageSize > totalItems ? totalItems : start + _pageSize);
+    final pagedList = list.sublist(start, end);
 
     return Scaffold(
       backgroundColor: AppColors.scaffoldBg,
@@ -320,7 +351,10 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
                                   if (val == null || val == _selectedMonth) {
                                     return;
                                   }
-                                  setState(() => _selectedMonth = val);
+                                  setState(() {
+                                    _selectedMonth = val;
+                                    _currentPage = 1;
+                                  });
                                   _fetchPaymentData();
                                 },
                               ),
@@ -505,36 +539,86 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
 
                 const SizedBox(height: 10),
 
-                // Search Bar
-                TextField(
-                  controller: _searchController,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: Colors.white,
-                    hintText: 'Cari nama warga',
-                    hintStyle: const TextStyle(
-                      fontSize: 12.5,
-                      color: AppColors.textMuted,
+                // Search Bar & Sort Row
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: (_) => setState(() => _currentPage = 1),
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: InputDecoration(
+                            hintText: 'Cari nama warga...',
+                            hintStyle: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textMuted,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: AppColors.textSecondary,
+                            ),
+                            suffixIcon: _searchController.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close_rounded, size: 16),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _currentPage = 1);
+                                    },
+                                  )
+                                : null,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                        ),
+                      ),
                     ),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      size: 20,
-                      color: AppColors.textSecondary,
+                    const SizedBox(width: 8),
+                    Container(
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _sortOption,
+                          icon: const Icon(
+                            Icons.sort_rounded,
+                            size: 18,
+                            color: AppColors.primaryGreen,
+                          ),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'Nama A-Z', child: Text('Nama A-Z')),
+                            DropdownMenuItem(value: 'Nama Z-A', child: Text('Nama Z-A')),
+                            DropdownMenuItem(value: 'Status', child: Text('Status')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _sortOption = val;
+                                _currentPage = 1;
+                              });
+                            }
+                          },
+                        ),
+                      ),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                  ),
+                  ],
                 ),
 
                 const SizedBox(height: 10),
@@ -569,8 +653,8 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
                     ),
                   )
                 else
-                  ...List.generate(list.length, (idx) {
-                  final item = list[idx];
+                  ...List.generate(pagedList.length, (idx) {
+                  final item = pagedList[idx];
                   final isLunas = item['status'] == 'Lunas';
 
                   return Container(
@@ -665,12 +749,19 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
 
                 const SizedBox(height: 10),
 
-                Center(
-                  child: Text(
-                    'Menampilkan ${list.length} dari ${_residents.length} warga',
-                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                if (totalItems > 0)
+                  ResikPaginationBar(
+                    currentPage: safePage,
+                    totalItems: totalItems,
+                    pageSize: _pageSize,
+                    onPageChanged: (page) => setState(() => _currentPage = page),
+                    onPageSizeChanged: (size) {
+                      setState(() {
+                        _pageSize = size;
+                        _currentPage = 1;
+                      });
+                    },
                   ),
-                ),
 
                 const SizedBox(height: 14),
 
@@ -775,6 +866,7 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
       onTap: () {
         setState(() {
           _selectedStatusFilter = label;
+          _currentPage = 1;
         });
       },
       child: Container(

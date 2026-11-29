@@ -75,12 +75,13 @@ class _WargaBuatLaporanScreenState extends State<WargaBuatLaporanScreen> {
           fileBytes: _photoBytes,
           fileName: _photoName!,
         );
-        // Jika upload storage belum aktif/offline, simpan nama/path pendek lokalnya sebagai fallback
+        // Jika upload storage belum aktif/offline, simpan nama file sebagai fallback aman (bukan URL blob lokal browser)
         if (photoUrl == null) {
-          final localFallback = _photoPath ?? _photoName;
-          photoUrl = (localFallback != null && localFallback.length <= 500)
-              ? localFallback
+          final isBlob = _photoPath != null && _photoPath!.startsWith('blob:');
+          final localFallback = (!isBlob && _photoPath != null && _photoPath!.length <= 500)
+              ? _photoPath
               : _photoName;
+          photoUrl = localFallback;
         }
       }
 

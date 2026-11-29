@@ -4,6 +4,7 @@ import '../theme/app_colors.dart';
 import '../../backend/backend.dart';
 import '../widgets/resik_avatar_badge.dart';
 import 'admin_housing_regis_dialog.dart';
+import '../widgets/resik_detail_laporan_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   final Function(int, {String? filter})? onNavigateTab;
@@ -16,9 +17,11 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final SupabaseService _supabaseService = SupabaseService.instance;
-  List<PickupReqModel> _recentReports = [];
+  List<PickupReqModel> _queueReports = [];
+  List<PickupReqModel> _recentActivities = [];
   int _totalReportsCount = 0;
   int _completedCount = 0;
+  int _inProgressCount = 0;
   int _pendingCount = 0;
   bool _isLoading = false;
 
@@ -126,17 +129,36 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
     try {
       final reports = await _supabaseService.getAllPickupRequests();
 
-      final completed = reports
-          .where((r) => r.statusLabel == 'Selesai')
-          .length;
-      final pending = reports.length - completed;
+      final completed = reports.where((r) => r.statusLabel == 'Selesai').length;
+      final inProgress = reports.where((r) => r.statusLabel == 'Diproses').length;
+      final pending = reports.where((r) => r.statusLabel == 'Baru').length;
+
+      // Antrean Laporan FIFO: Prioritaskan laporan yang paling lama belum diambil
+      final queue = reports.where((r) => r.statusLabel == 'Baru').toList();
+      queue.sort((a, b) {
+        final da = a.pickupDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final db = b.pickupDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final c = da.compareTo(db);
+        if (c != 0) return c;
+        return (a.idPickup ?? 0).compareTo(b.idPickup ?? 0);
+      });
+
+      // Aktivitas Terbaru: Laporan terbaru masuk atau diperbarui di sistem
+      final activities = List<PickupReqModel>.from(reports);
+      activities.sort((a, b) {
+        final da = a.pickupDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final db = b.pickupDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return db.compareTo(da);
+      });
 
       if (mounted) {
         setState(() {
-          _recentReports = reports.take(3).toList();
           _totalReportsCount = reports.length;
           _completedCount = completed;
+          _inProgressCount = inProgress;
           _pendingCount = pending;
+          _queueReports = queue.take(3).toList();
+          _recentActivities = activities.take(4).toList();
           _isLoading = false;
         });
       }
@@ -258,34 +280,52 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                       const SizedBox(height: 16),
 
-                      // 3 Stats Columns
+                      // 4 Stats Columns Ringkasan Statistik
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _buildStatCol(
-                            '$_totalReportsCount',
-                            'Total laporan',
-                            onTap: () => widget.onNavigateTab?.call(1, filter: 'Semua'),
+                          Expanded(
+                            child: _buildStatCol(
+                              '$_totalReportsCount',
+                              'Total',
+                              onTap: () => widget.onNavigateTab?.call(1, filter: 'Semua'),
+                            ),
                           ),
                           Container(
                             width: 1,
-                            height: 32,
+                            height: 28,
                             color: Colors.white.withValues(alpha: 0.2),
                           ),
-                          _buildStatCol(
-                            '$_completedCount',
-                            'Sudah selesai',
-                            onTap: () => widget.onNavigateTab?.call(1, filter: 'Selesai'),
+                          Expanded(
+                            child: _buildStatCol(
+                              '$_pendingCount',
+                              'Menunggu',
+                              onTap: () => widget.onNavigateTab?.call(1, filter: 'Baru'),
+                            ),
                           ),
                           Container(
                             width: 1,
-                            height: 32,
+                            height: 28,
                             color: Colors.white.withValues(alpha: 0.2),
                           ),
-                          _buildStatCol(
-                            '$_pendingCount',
-                            'Perlu ditangani',
-                            onTap: () => widget.onNavigateTab?.call(1, filter: 'Baru'),
+                          Expanded(
+                            child: _buildStatCol(
+                              '$_inProgressCount',
+                              'Diproses',
+                              onTap: () => widget.onNavigateTab?.call(1, filter: 'Diproses'),
+                            ),
+                          ),
+                          Container(
+                            width: 1,
+                            height: 28,
+                            color: Colors.white.withValues(alpha: 0.2),
+                          ),
+                          Expanded(
+                            child: _buildStatCol(
+                              '$_completedCount',
+                              'Selesai',
+                              onTap: () => widget.onNavigateTab?.call(1, filter: 'Selesai'),
+                            ),
                           ),
                         ],
                       ),
@@ -365,22 +405,45 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
                 const SizedBox(height: 22),
 
-                // Section: Laporan terbaru
+                // ==========================================
+                // SECTION 1: ANTREAN LAPORAN (FIFO TERTUA DULU)
+                // ==========================================
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Laporan terbaru',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
+                    Row(
+                      children: [
+                        const Text(
+                          'Antrean Laporan',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF3E0),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFFFFCC80)),
+                          ),
+                          child: const Text(
+                            'FIFO: Tertua Dulu',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFE65100),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     InkWell(
-                      onTap: () => widget.onNavigateTab?.call(1),
+                      onTap: () => widget.onNavigateTab?.call(1, filter: 'Baru'),
                       child: const Text(
-                        'Lihat semua',
+                        'Lihat semua antrean',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -390,22 +453,18 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                   ],
                 ),
-
                 const SizedBox(height: 10),
 
-                // Laporan Cards from Supabase / Seed
                 if (_isLoading)
                   const Center(
                     child: Padding(
-                      padding: EdgeInsets.all(20.0),
-                      child: CircularProgressIndicator(
-                        color: AppColors.primaryGreen,
-                      ),
+                      padding: EdgeInsets.all(16.0),
+                      child: CircularProgressIndicator(color: AppColors.primaryGreen),
                     ),
                   )
-                else if (_recentReports.isEmpty)
+                else if (_queueReports.isEmpty)
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: AppColors.cardBg,
                       borderRadius: BorderRadius.circular(12),
@@ -413,29 +472,107 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     child: const Center(
                       child: Text(
-                        'Belum ada laporan pengaduan masuk.',
-                        style: TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 12.5,
-                        ),
+                        'Tidak ada antrean laporan baru yang menunggu penanganan.',
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                       ),
                     ),
                   )
                 else
-                  ..._recentReports.map((report) {
+                  ..._queueReports.asMap().entries.map((entry) {
+                    final idx = entry.key + 1;
+                    final report = entry.value;
+                    final reporterName = report.user?.nameUsers ?? 'Warga';
+
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8.0),
+                      child: _buildReportCard(
+                        icon: Icons.hourglass_top_rounded,
+                        title: '#$idx $reporterName · ${report.category ?? 'Pengaduan Sampah'}',
+                        subtitle: '$reporterName (${report.tanggalPickup ?? 'Baru saja'}) · ${report.description}',
+                        badgeText: 'Menunggu',
+                        badgeBg: AppColors.badgeBaruBg,
+                        badgeTextColor: AppColors.badgeBaruText,
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (context) => ResikDetailLaporanScreen(
+                                reportData: {
+                                  'id': report.idPickup,
+                                  'title': report.category ?? 'Pengaduan Sampah',
+                                  'location': reporterName,
+                                  'time': report.tanggalPickup ?? 'Baru saja',
+                                  'desc': report.description,
+                                  'status': report.status,
+                                  'photo': report.photo,
+                                },
+                                role: 'admin',
+                              ),
+                            ),
+                          ).then((_) => _loadDashboardData());
+                        },
+                      ),
+                    );
+                  }),
+
+                const SizedBox(height: 22),
+
+                // ==========================================
+                // SECTION 2: AKTIVITAS TERBARU DARI SELURUH SISTEM
+                // ==========================================
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Aktivitas Terbaru Sistem',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => widget.onNavigateTab?.call(1, filter: 'Semua'),
+                      child: const Text(
+                        'Seluruh laporan',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+
+                if (_isLoading)
+                  const SizedBox()
+                else if (_recentActivities.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.cardBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Center(
+                      child: Text(
+                        'Belum ada aktivitas laporan terkini.',
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                      ),
+                    ),
+                  )
+                else
+                  ..._recentActivities.map((report) {
                     final isSelesai = report.statusLabel == 'Selesai';
                     final isDiproses = report.statusLabel == 'Diproses';
 
                     final badgeBg = isSelesai
                         ? AppColors.badgeSelesaiBg
-                        : (isDiproses
-                              ? AppColors.badgeDiprosesBg
-                              : AppColors.badgeBaruBg);
+                        : (isDiproses ? AppColors.badgeDiprosesBg : AppColors.badgeBaruBg);
                     final badgeTextColor = isSelesai
                         ? AppColors.badgeSelesaiText
-                        : (isDiproses
-                              ? AppColors.badgeDiprosesText
-                              : AppColors.badgeBaruText);
+                        : (isDiproses ? AppColors.badgeDiprosesText : AppColors.badgeBaruText);
 
                     final reporterName = report.user?.nameUsers ?? 'Warga';
 
@@ -444,13 +581,30 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       child: _buildReportCard(
                         icon: isSelesai
                             ? Icons.eco_outlined
-                            : Icons.delete_outline_rounded,
-                        title: report.category ?? 'Pengaduan Sampah',
-                        subtitle: '$reporterName · ${report.description}',
+                            : (isDiproses ? Icons.local_shipping_outlined : Icons.delete_outline_rounded),
+                        title: '$reporterName: ${report.category ?? 'Pengaduan Sampah'}',
+                        subtitle: '${report.tanggalPickup ?? 'Baru saja'} · ${report.description}',
                         badgeText: report.statusLabel,
                         badgeBg: badgeBg,
                         badgeTextColor: badgeTextColor,
-                        onTap: () => widget.onNavigateTab?.call(1),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (context) => ResikDetailLaporanScreen(
+                                reportData: {
+                                  'id': report.idPickup,
+                                  'title': report.category ?? 'Pengaduan Sampah',
+                                  'location': reporterName,
+                                  'time': report.tanggalPickup ?? 'Baru saja',
+                                  'desc': report.description,
+                                  'status': report.status,
+                                  'photo': report.photo,
+                                },
+                                role: 'admin',
+                              ),
+                            ),
+                          ).then((_) => _loadDashboardData());
+                        },
                       ),
                     );
                   }),

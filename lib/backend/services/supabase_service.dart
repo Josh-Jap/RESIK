@@ -1497,6 +1497,8 @@ class SupabaseService
 
   /// Mengunggah file foto ke Bucket Supabase Storage 'laporan-sampah'
   /// Mengembalikan URL publik gambar yang bisa diakses langsung via internet
+  /// Mengunggah file foto ke Bucket Supabase Storage 'laporan-sampah'
+  /// Mengembalikan URL publik gambar permanen
   Future<String?> uploadLaporanPhoto({
     String? filePath,
     Uint8List? fileBytes,
@@ -1504,18 +1506,24 @@ class SupabaseService
   }) async {
     if (_client == null) return null;
     try {
-      final ext = fileName.contains('.') ? fileName.split('.').last : 'jpg';
-      final cleanFileName = '${DateTime.now().millisecondsSinceEpoch}_${fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
+      final ext = fileName.contains('.') ? fileName.split('.').last.toLowerCase() : 'jpg';
+      final mime = (ext == 'png')
+          ? 'image/png'
+          : (ext == 'webp'
+              ? 'image/webp'
+              : (ext == 'gif' ? 'image/gif' : 'image/jpeg'));
+      final cleanFileName =
+          '${DateTime.now().millisecondsSinceEpoch}_${fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}';
 
-      if (!kIsWeb && filePath != null && filePath.isNotEmpty && File(filePath).existsSync()) {
+      if (fileBytes != null && fileBytes.isNotEmpty) {
+        await _client!.storage
+            .from('laporan-sampah')
+            .uploadBinary(cleanFileName, fileBytes, fileOptions: FileOptions(contentType: mime, upsert: true));
+      } else if (!kIsWeb && filePath != null && filePath.isNotEmpty && File(filePath).existsSync()) {
         final file = File(filePath);
         await _client!.storage
             .from('laporan-sampah')
-            .upload(cleanFileName, file, fileOptions: FileOptions(contentType: 'image/$ext', upsert: true));
-      } else if (fileBytes != null && fileBytes.isNotEmpty) {
-        await _client!.storage
-            .from('laporan-sampah')
-            .uploadBinary(cleanFileName, fileBytes, fileOptions: FileOptions(contentType: 'image/$ext', upsert: true));
+            .upload(cleanFileName, file, fileOptions: FileOptions(contentType: mime, upsert: true));
       } else {
         return null;
       }
@@ -1529,20 +1537,253 @@ class SupabaseService
     }
   }
 
+  /// Mendapatkan URL publik permanen untuk foto laporan di Supabase Storage
+  String getLaporanPhotoUrl(String photoRef) {
+    if (photoRef.startsWith('http://') || photoRef.startsWith('https://')) {
+      return photoRef;
+    }
+    if (_client != null) {
+      try {
+        return _client!.storage.from('laporan-sampah').getPublicUrl(photoRef);
+      } catch (_) {}
+    }
+    return 'https://omapyuimorrmurughsok.supabase.co/storage/v1/object/public/laporan-sampah/$photoRef';
+  }
+
+  /// Mengambil tugas laporan pengangkutan sampah secara atomic (Open Task ala Driver Ojol)
+  /// Memastikan 1 petugas hanya boleh memiliki 1 tugas aktif dalam satu waktu dan mencegah double assignment
   @override
-  Future<void> updatePickupStatus(int idPickup, String newStatus) async {
+  Future<Map<String, dynamic>> claimPickupTask(int idPickup, int officerId) async {
+    // 1. Verifikasi lokal / memori apakah petugas sedang memiliki tugas aktif
+    final activeLocal = _fallbackPickupRequests.where((p) =>
+        p.idPetugas == officerId &&
+        (p.statusLabel == 'Diproses' || p.status == 'in_progress')).toList();
+    if (activeLocal.isNotEmpty) {
+      return {
+        'success': false,
+        'message': 'Anda masih memiliki 1 tugas aktif yang sedang dikerjakan. Harap selesaikan tugas tersebut terlebih dahulu.',
+      };
+    }
+
+    if (_client != null) {
+      try {
+        // Cek tugas aktif di database secara langsung
+        try {
+          final activeDb = await _client!
+              .from('Pickup_req')
+              .select('id_pickup')
+              .eq('id_petugas', officerId)
+              .inFilter('status', ['in_progress', 'diproses']);
+          if ((activeDb as List).isNotEmpty) {
+            return {
+              'success': false,
+              'message': 'Anda masih memiliki 1 tugas aktif yang sedang dikerjakan. Harap selesaikan tugas tersebut terlebih dahulu.',
+            };
+          }
+        } catch (_) {
+          // Abaikan jika kolom id_petugas belum ada di DB
+        }
+
+        // Coba panggil RPC PostgreSQL claim_pickup_task jika fungsi database sudah terpasang
+        try {
+          final rpcRes = await _client!.rpc('claim_pickup_task', params: {
+            'p_pickup_id': idPickup,
+            'p_officer_id': officerId,
+          });
+          if (rpcRes != null && rpcRes is Map) {
+            final isSuccess = rpcRes['success'] == true;
+            if (isSuccess) {
+              _updateLocalPickupClaim(idPickup, officerId);
+              pickupVersion.value++;
+            }
+            return Map<String, dynamic>.from(rpcRes);
+          }
+        } catch (rpcErr) {
+          debugPrint('RPC claim_pickup_task: $rpcErr. Falling back to atomic conditional update...');
+        }
+
+        // Fallback atomic query: hanya update jika status masih pending/baru (mencegah race condition)
+        try {
+          final updateRes = await _client!
+              .from('Pickup_req')
+              .update({
+                'status': 'in_progress',
+                'id_petugas': officerId,
+              })
+              .eq('id_pickup', idPickup)
+              .inFilter('status', ['pending', 'baru'])
+              .select('id_pickup, status');
+
+          if ((updateRes as List).isEmpty) {
+            return {
+              'success': false,
+              'message': 'Tugas ini sudah diambil oleh petugas lain atau telah selesai.',
+            };
+          }
+        } catch (colErr) {
+          if (_isMissingColumnError(colErr)) {
+            // Kolom id_petugas belum dibuat di DB, update status saja
+            final updateRes = await _client!
+                .from('Pickup_req')
+                .update({'status': 'in_progress'})
+                .eq('id_pickup', idPickup)
+                .inFilter('status', ['pending', 'baru'])
+                .select('id_pickup, status');
+            if ((updateRes as List).isEmpty) {
+              return {
+                'success': false,
+                'message': 'Tugas ini sudah diambil oleh petugas lain atau telah selesai.',
+              };
+            }
+          } else {
+            rethrow;
+          }
+        }
+      } catch (e) {
+        debugPrint('claimPickupTask error: $e');
+        return {
+          'success': false,
+          'message': 'Gagal mengambil tugas dari server: $e',
+        };
+      }
+    }
+
+    _updateLocalPickupClaim(idPickup, officerId);
+    pickupVersion.value++;
+    return {
+      'success': true,
+      'message': 'Tugas berhasil diambil! Silakan selesaikan pengangkutan sampah.',
+    };
+  }
+
+  void _updateLocalPickupClaim(int idPickup, int officerId) {
+    final idx = _fallbackPickupRequests.indexWhere((p) => p.idPickup == idPickup);
+    if (idx != -1) {
+      _fallbackPickupRequests[idx] = _fallbackPickupRequests[idx].copyWith(
+        status: 'in_progress',
+        idPetugas: officerId,
+      );
+    }
+  }
+
+  /// Mendapatkan daftar tugas yang tersedia (Open Task) dengan pengurutan FIFO
+  /// (First In, First Out: laporan paling lama dibuat memiliki prioritas paling tinggi)
+  @override
+  Future<List<PickupReqModel>> getOpenPickupRequests() async {
     if (_client != null) {
       try {
         final res = await _client!
             .from('Pickup_req')
-            .update({'status': newStatus})
-            .eq('id_pickup', idPickup)
-            .select('id_pickup, status')
-            .maybeSingle();
-        if (res == null) {
-          throw Exception(
-            'Laporan #$idPickup tidak ditemukan atau ditolak oleh izin database (RLS).',
-          );
+            .select('*, User(*)')
+            .inFilter('status', ['pending', 'baru'])
+            .order('pickup_date', ascending: true)
+            .order('id_pickup', ascending: true);
+        final list = (res as List)
+            .map((item) => PickupReqModel.fromMap(item))
+            .where((p) => p.idPetugas == null || p.idPetugas == 0)
+            .toList();
+        return _dedupePickupRequests(list);
+      } catch (e) {
+        debugPrint('getOpenPickupRequests joined query failed: $e, retrying plain select...');
+        try {
+          final res = await _client!
+              .from('Pickup_req')
+              .select('*')
+              .inFilter('status', ['pending', 'baru'])
+              .order('pickup_date', ascending: true)
+              .order('id_pickup', ascending: true);
+          final raw = (res as List)
+              .map((item) => PickupReqModel.fromMap(item))
+              .where((p) => p.idPetugas == null || p.idPetugas == 0)
+              .toList();
+          final list = await _enrichPickupUsers(raw);
+          return _dedupePickupRequests(list);
+        } catch (e2) {
+          debugPrint('getOpenPickupRequests error: $e2');
+        }
+      }
+    }
+
+    final local = _fallbackPickupRequests
+        .where((p) =>
+            (p.statusLabel == 'Baru' || p.status == 'pending') &&
+            (p.idPetugas == null || p.idPetugas == 0))
+        .toList();
+    local.sort((a, b) {
+      final da = a.pickupDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final db = b.pickupDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final cmp = da.compareTo(db);
+      if (cmp != 0) return cmp;
+      return (a.idPickup ?? 0).compareTo(b.idPickup ?? 0);
+    });
+    return _dedupePickupRequests(local);
+  }
+
+  /// Mendapatkan tugas aktif milik petugas tertentu (status in_progress/diproses)
+  @override
+  Future<PickupReqModel?> getActivePickupForOfficer(int officerId) async {
+    if (officerId <= 0) return null;
+    if (_client != null) {
+      try {
+        final res = await _client!
+            .from('Pickup_req')
+            .select('*, User(*)')
+            .eq('id_petugas', officerId)
+            .inFilter('status', ['in_progress', 'diproses'])
+            .order('pickup_date', ascending: false)
+            .limit(1);
+        if ((res as List).isNotEmpty) {
+          return PickupReqModel.fromMap(res.first);
+        }
+      } catch (_) {
+        // Fallback jika id_petugas tidak ada di DB
+      }
+    }
+
+    final local = _fallbackPickupRequests.where((p) =>
+        p.idPetugas == officerId &&
+        (p.statusLabel == 'Diproses' || p.status == 'in_progress')).toList();
+    return local.isNotEmpty ? local.first : null;
+  }
+
+  @override
+  Future<void> updatePickupStatus(int idPickup, String newStatus, {int? idPetugas}) async {
+    if (_client != null) {
+      try {
+        final updateMap = <String, dynamic>{'status': newStatus};
+        if (idPetugas != null && idPetugas > 0) {
+          updateMap['id_petugas'] = idPetugas;
+        }
+
+        try {
+          final res = await _client!
+              .from('Pickup_req')
+              .update(updateMap)
+              .eq('id_pickup', idPickup)
+              .select('id_pickup, status')
+              .maybeSingle();
+          if (res == null) {
+            throw Exception(
+              'Laporan #$idPickup tidak ditemukan atau ditolak oleh izin database (RLS).',
+            );
+          }
+        } catch (e) {
+          if (_isMissingColumnError(e) && updateMap.containsKey('id_petugas')) {
+            updateMap.remove('id_petugas');
+            final res = await _client!
+                .from('Pickup_req')
+                .update(updateMap)
+                .eq('id_pickup', idPickup)
+                .select('id_pickup, status')
+                .maybeSingle();
+            if (res == null) {
+              throw Exception(
+                'Laporan #$idPickup tidak ditemukan atau ditolak oleh izin database (RLS).',
+              );
+            }
+          } else {
+            rethrow;
+          }
         }
       } catch (e) {
         debugPrint('Supabase updatePickupStatus error: $e');
@@ -1556,6 +1797,7 @@ class SupabaseService
     if (index != -1) {
       _fallbackPickupRequests[index] = _fallbackPickupRequests[index].copyWith(
         status: newStatus,
+        idPetugas: idPetugas ?? _fallbackPickupRequests[index].idPetugas,
       );
     }
     pickupVersion.value++;

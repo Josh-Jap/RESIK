@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../core/app_colors.dart';
-import '../models/pickup_req_model.dart';
 import '../services/supabase_service.dart';
 import '../widgets/resik_avatar_badge.dart';
 import 'admin_buat_laporan_screen.dart';

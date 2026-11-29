@@ -3,6 +3,7 @@ import '../theme/app_colors.dart';
 import '../../backend/backend.dart';
 import '../widgets/resik_avatar_badge.dart';
 import '../widgets/resik_detail_laporan_screen.dart';
+import '../widgets/resik_pagination_bar.dart';
 
 class PetugasLaporanScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -23,11 +24,50 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
   final List<Map<String, dynamic>> _reports = [];
   bool _isLoading = false;
   String _selectedFilter = 'Semua';
+  int _currentPage = 1;
+  int _pageSize = 10;
+  int? _claimingId;
 
   void setFilter(String filter) {
     setState(() {
       _selectedFilter = filter;
+      _currentPage = 1;
     });
+  }
+
+  Future<void> _handleClaimDirect(Map<String, dynamic> item) async {
+    final user = SupabaseService.instance.currentUser;
+    final reportId = item['id'];
+    if (user == null || user.idUsers == null || reportId == null) return;
+
+    setState(() => _claimingId = reportId);
+    try {
+      final res = await SupabaseService.instance.claimPickupTask(reportId, user.idUsers!);
+      final success = res['success'] == true;
+      final msg = res['message']?.toString() ??
+          (success ? 'Tugas berhasil diambil!' : 'Gagal mengambil tugas.');
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: success ? AppColors.primaryGreen : AppColors.danger,
+          ),
+        );
+      }
+      if (success) _fetchReports();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Terjadi kesalahan: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _claimingId = null);
+    }
   }
 
   @override
@@ -113,6 +153,14 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
   @override
   Widget build(BuildContext context) {
     final list = _filteredReports;
+    final totalItems = list.length;
+    final totalPages = totalItems == 0 ? 1 : (totalItems / _pageSize).ceil();
+    final safePage = _currentPage.clamp(1, totalPages);
+    final start = totalItems == 0 ? 0 : (safePage - 1) * _pageSize;
+    final end = totalItems == 0
+        ? 0
+        : (start + _pageSize > totalItems ? totalItems : start + _pageSize);
+    final pagedList = list.sublist(start, end);
 
     return Scaffold(
       backgroundColor: AppColors.scaffoldBg, // #F5F3EA
@@ -281,9 +329,9 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
                     ),
                   )
                 else
-                  // List of reports
-                  ...List.generate(list.length, (idx) {
-                    final item = list[idx];
+                  // List of reports (Paginated)
+                  ...List.generate(pagedList.length, (idx) {
+                    final item = pagedList[idx];
                     final isAccepted = item['isAccepted'] as bool;
 
                     return InkWell(
@@ -356,21 +404,23 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
                             SizedBox(
                               height: 34,
                               child: ElevatedButton(
-                                onPressed: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (context) =>
-                                          ResikDetailLaporanScreen(
-                                            reportData: item,
-                                            role: 'petugas',
+                                onPressed: isAccepted
+                                    ? () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (context) =>
+                                                ResikDetailLaporanScreen(
+                                                  reportData: item,
+                                                  role: 'petugas',
+                                                ),
                                           ),
-                                    ),
-                                  ).then((_) => _fetchReports());
-                                },
+                                        ).then((_) => _fetchReports());
+                                      }
+                                    : () => _handleClaimDirect(item),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: isAccepted
                                       ? AppColors.cardSubtle
-                                      : AppColors.primaryGreen, // #245C4A
+                                      : AppColors.primaryGreen,
                                   foregroundColor: isAccepted
                                       ? AppColors.textPrimary
                                       : Colors.white,
@@ -382,13 +432,19 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                 ),
-                                child: Text(
-                                  isAccepted ? 'Ditinjau' : 'Terima',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
+                                child: _claimingId == item['id']
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                      )
+                                    : Text(
+                                        isAccepted ? 'Ditinjau' : 'Ambil',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
                               ),
                             ),
                           ],
@@ -397,6 +453,21 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
                     );
                   }),
 
+                if (!_isLoading && totalItems > 0) ...[
+                  const SizedBox(height: 10),
+                  ResikPaginationBar(
+                    currentPage: safePage,
+                    totalItems: totalItems,
+                    pageSize: _pageSize,
+                    onPageChanged: (page) => setState(() => _currentPage = page),
+                    onPageSizeChanged: (size) {
+                      setState(() {
+                        _pageSize = size;
+                        _currentPage = 1;
+                      });
+                    },
+                  ),
+                ],
                 const SizedBox(height: 20),
               ],
             ),
@@ -410,7 +481,10 @@ class PetugasLaporanScreenState extends State<PetugasLaporanScreen> {
     final isSelected = _selectedFilter == label;
     return Expanded(
       child: InkWell(
-        onTap: () => setState(() => _selectedFilter = label),
+        onTap: () => setState(() {
+          _selectedFilter = label;
+          _currentPage = 1;
+        }),
         borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 8),

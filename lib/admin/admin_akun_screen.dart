@@ -15,7 +15,7 @@ class _AdminAkunScreenState extends State<AdminAkunScreen> {
   // Profile state
   String _name = 'Rian Hidayat';
   String _email = 'rian.resik@griya.com';
-  String _phone = '0812-4455-6677';
+  final String _phone = '0812-4455-6677';
 
   // Housing state
   final String _housingName = 'Griya Asri Permai';
@@ -511,7 +511,7 @@ class _AdminAkunScreenState extends State<AdminAkunScreen> {
           ),
           Switch(
             value: value,
-            activeColor: AppColors.primaryGreen,
+            activeThumbColor: AppColors.primaryGreen,
             onChanged: onChanged,
           ),
         ],

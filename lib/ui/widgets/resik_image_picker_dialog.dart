@@ -108,10 +108,17 @@ class ResikImagePickerDialog {
                     );
                     if (photo != null) {
                       final now = DateTime.now();
-                      int bytesLength = 0;
+                      Uint8List? photoBytes;
                       try {
-                        bytesLength = await photo.length();
+                        photoBytes = await photo.readAsBytes();
                       } catch (_) {}
+
+                      int bytesLength = photoBytes?.length ?? 0;
+                      if (bytesLength == 0) {
+                        try {
+                          bytesLength = await photo.length();
+                        } catch (_) {}
+                      }
 
                       final sizeStr = bytesLength > 0
                           ? '${(bytesLength / (1024 * 1024)).toStringAsFixed(1)} MB'
@@ -130,6 +137,7 @@ class ResikImagePickerDialog {
                             timestamp: timeStr,
                             fileSize: sizeStr,
                             filePath: photo.path,
+                            fileBytes: photoBytes,
                           ),
                         );
                       }
@@ -160,10 +168,17 @@ class ResikImagePickerDialog {
                     );
                     if (image != null) {
                       final now = DateTime.now();
-                      int bytesLength = 0;
+                      Uint8List? imageBytes;
                       try {
-                        bytesLength = await image.length();
+                        imageBytes = await image.readAsBytes();
                       } catch (_) {}
+
+                      int bytesLength = imageBytes?.length ?? 0;
+                      if (bytesLength == 0) {
+                        try {
+                          bytesLength = await image.length();
+                        } catch (_) {}
+                      }
 
                       final sizeStr = bytesLength > 0
                           ? '${(bytesLength / (1024 * 1024)).toStringAsFixed(1)} MB'
@@ -182,6 +197,7 @@ class ResikImagePickerDialog {
                             timestamp: timeStr,
                             fileSize: sizeStr,
                             filePath: image.path,
+                            fileBytes: imageBytes,
                           ),
                         );
                       }
@@ -218,9 +234,17 @@ class ResikImagePickerDialog {
                       );
                       if (file != null) {
                         final now = DateTime.now();
-                        int bytesLen = file.lengthSync() ?? 0;
+                        Uint8List? docBytes;
+                        try {
+                          docBytes = await file.readAsBytes();
+                        } catch (_) {}
+
+                        int bytesLen = docBytes?.length ?? 0;
                         if (bytesLen == 0) {
-                          bytesLen = (await file.length()) ?? 0;
+                          bytesLen = file.lengthSync() ?? 0;
+                          if (bytesLen == 0) {
+                            bytesLen = (await file.length()) ?? 0;
+                          }
                         }
                         final sizeStr = bytesLen > 0
                             ? '${(bytesLen / (1024 * 1024)).toStringAsFixed(1)} MB'
@@ -236,6 +260,7 @@ class ResikImagePickerDialog {
                               timestamp: timeStr,
                               fileSize: sizeStr,
                               filePath: file.path,
+                              fileBytes: docBytes,
                             ),
                           );
                         }

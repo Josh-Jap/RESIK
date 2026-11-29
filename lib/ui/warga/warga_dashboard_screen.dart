@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../widgets/resik_avatar_badge.dart';
+import '../widgets/resik_detail_laporan_screen.dart';
 import '../../backend/backend.dart';
 import 'warga_buat_laporan_screen.dart';
 import 'warga_join_dialog.dart';
@@ -78,7 +79,7 @@ class WargaDashboardScreenState extends State<WargaDashboardScreen> {
           _userName = name;
           _housingName = houseName;
           _totalLaporan = requests.length;
-          _recentRequests = requests.take(3).toList();
+          _recentRequests = requests.take(5).toList();
           _selesai = requests
               .where((r) => r.statusLabel == 'Selesai')
               .length;
@@ -367,7 +368,24 @@ class WargaDashboardScreenState extends State<WargaDashboardScreen> {
                             : (isDiproses
                                   ? AppColors.badgeDiprosesText
                                   : AppColors.badgeBaruText),
-                        onTap: () => widget.onNavigateTab?.call(1),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (context) => ResikDetailLaporanScreen(
+                                reportData: {
+                                  'id': req.idPickup,
+                                  'title': req.category ?? 'Laporan Sampah',
+                                  'location': req.shortLocation,
+                                  'time': req.tanggalPickup ?? 'Baru saja',
+                                  'desc': req.description,
+                                  'status': req.status,
+                                  'photo': req.photo,
+                                },
+                                role: 'warga',
+                              ),
+                            ),
+                          ).then((_) => _loadData());
+                        },
                       ),
                     );
                   }),

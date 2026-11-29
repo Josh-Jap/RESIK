@@ -12,8 +12,8 @@ class AdminPaymentScreen extends StatefulWidget {
 }
 
 class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
-  String _selectedMonth = 'Oktober';
-  String _selectedYear = '2026';
+  final String _selectedMonth = 'Oktober';
+  final String _selectedYear = '2026';
   String _selectedStatusFilter = 'Semua';
   final _searchController = TextEditingController();
 

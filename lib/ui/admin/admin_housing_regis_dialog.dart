@@ -100,15 +100,17 @@ class _AdminHousingRegisDialogState extends State<AdminHousingRegisDialog> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('has_registered_housing', true);
       await prefs.setString('saved_housing_name', name);
-      if (codeStr.isNotEmpty)
+      if (codeStr.isNotEmpty) {
         await prefs.setString('saved_housing_code', codeStr);
+      }
     } catch (e) {
       debugPrint('Simpan ke Supabase gagal atau offline: $e');
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('has_registered_housing', true);
       await prefs.setString('saved_housing_name', name);
-      if (codeStr.isNotEmpty)
+      if (codeStr.isNotEmpty) {
         await prefs.setString('saved_housing_code', codeStr);
+      }
     }
 
     if (!mounted) return;

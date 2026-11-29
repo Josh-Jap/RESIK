@@ -214,7 +214,7 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
                       ),
                       Switch(
                         value: isActive,
-                        activeColor: AppColors.primaryGreen,
+                        activeThumbColor: AppColors.primaryGreen,
                         onChanged: (val) {
                           setState(() {
                             item['isActive'] = val;

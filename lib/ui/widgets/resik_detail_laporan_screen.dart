@@ -25,6 +25,7 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
   bool _hasProofPhoto = false;
   String? _proofPhotoName;
   String? _proofPhotoPath;
+  Uint8List? _proofPhotoBytes;
   late String _status;
 
   @override
@@ -38,10 +39,29 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
 
   Future<void> _handleAccept() async {
     final reportId = widget.reportData?['id'];
+    final currentUser = SupabaseService.instance.currentUser;
     setState(() => _isProcessing = true);
     try {
       if (reportId != null) {
-        await SupabaseService.instance.updatePickupStatus(reportId, 'in_progress');
+        if (widget.role == 'petugas' && currentUser?.idUsers != null) {
+          final res = await SupabaseService.instance.claimPickupTask(
+            reportId,
+            currentUser!.idUsers!,
+          );
+          if (res['success'] != true) {
+            if (!mounted) return;
+            setState(() => _isProcessing = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(res['message']?.toString() ?? 'Gagal mengambil tugas.'),
+                backgroundColor: AppColors.danger,
+              ),
+            );
+            return;
+          }
+        } else {
+          await SupabaseService.instance.updatePickupStatus(reportId, 'in_progress');
+        }
       }
       if (!mounted) return;
       setState(() {
@@ -50,7 +70,7 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Laporan diterima! Silakan ambil sampah dan unggah bukti.'),
+          content: Text('Tugas berhasil diambil! Silakan lakukan pengangkutan sampah.'),
           backgroundColor: AppColors.primaryGreen,
         ),
       );
@@ -74,13 +94,21 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
       if (_hasProofPhoto && _proofPhotoName != null) {
         final proofUrl = await SupabaseService.instance.uploadLaporanPhoto(
           filePath: _proofPhotoPath,
+          fileBytes: _proofPhotoBytes,
           fileName: _proofPhotoName!,
         );
         debugPrint('Proof uploaded: $proofUrl');
       }
 
       if (reportId != null) {
-        await SupabaseService.instance.updatePickupStatus(reportId, 'completed');
+        final officerId = widget.role == 'petugas'
+            ? SupabaseService.instance.currentUser?.idUsers
+            : null;
+        await SupabaseService.instance.updatePickupStatus(
+          reportId,
+          'completed',
+          idPetugas: officerId,
+        );
       }
       if (!mounted) return;
       setState(() {
@@ -409,12 +437,14 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
                                 _hasProofPhoto = false;
                                 _proofPhotoName = null;
                                 _proofPhotoPath = null;
+                                _proofPhotoBytes = null;
                               });
                             } else {
                               setState(() {
                                 _hasProofPhoto = true;
                                 _proofPhotoName = result.fileName;
                                 _proofPhotoPath = result.filePath;
+                                _proofPhotoBytes = result.fileBytes;
                               });
                             }
                           }
@@ -563,14 +593,30 @@ class _ResikDetailLaporanScreenState extends State<ResikDetailLaporanScreen> {
     }
 
     if (photoUrlOrName != null && photoUrlOrName.isNotEmpty) {
-      if (photoUrlOrName.startsWith('http://') || photoUrlOrName.startsWith('https://')) {
+      String resolvedUrl = photoUrlOrName;
+      if (!resolvedUrl.startsWith('http://') && !resolvedUrl.startsWith('https://') && !resolvedUrl.startsWith('blob:')) {
+        resolvedUrl = SupabaseService.instance.getLaporanPhotoUrl(resolvedUrl);
+      }
+
+      if (resolvedUrl.startsWith('http://') || resolvedUrl.startsWith('https://')) {
         return ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: Image.network(
-            photoUrlOrName,
+            resolvedUrl,
             height: 180,
             width: double.infinity,
             fit: BoxFit.cover,
+            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return Container(
+                height: 180,
+                width: double.infinity,
+                color: AppColors.cardSubtle,
+                child: const Center(
+                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primaryGreen),
+                ),
+              );
+            },
             errorBuilder: (context, error, stackTrace) =>
                 _buildFallbackPhotoCard(photoUrlOrName, badgeLabel),
           ),

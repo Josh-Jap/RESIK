@@ -3,6 +3,7 @@ import '../theme/app_colors.dart';
 import '../../backend/backend.dart';
 import '../widgets/resik_avatar_badge.dart';
 import '../widgets/resik_call_dialog.dart';
+import '../widgets/resik_pagination_bar.dart';
 import 'admin_tambah_petugas_screen.dart';
 
 class AdminPetugasScreen extends StatefulWidget {
@@ -16,8 +17,11 @@ class AdminPetugasScreen extends StatefulWidget {
 
 class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
   final _searchController = TextEditingController();
-  // 0: Semua, 1: Petugas, 2: Warga
+  // 0: Semua, 1: Petugas, 2: Warga, 3: Admin
   int _selectedCategoryIndex = 0;
+  String _sortOption = 'Nama A-Z'; // 'Nama A-Z', 'Nama Z-A', 'ID Terlama', 'ID Terbaru'
+  int _currentPage = 1;
+  int _pageSize = 10;
 
   final List<Map<String, dynamic>> _allUsers = [];
   bool _isLoading = false;
@@ -33,6 +37,7 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
     try {
       final petugasList = await SupabaseService.instance.getUsersByRole('petugas');
       final wargaList = await SupabaseService.instance.getUsersByRole('warga');
+      final adminList = await SupabaseService.instance.getUsersByRole('admin');
 
       final List<Map<String, dynamic>> temp = [];
 
@@ -62,6 +67,21 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
           'role': 'warga',
           'roleLabel': 'Warga',
           'area': w.housing?.nameHouse ?? 'Warga Perumahan',
+          'isActive': active,
+        });
+      }
+
+      for (final a in adminList) {
+        final active = await SupabaseService.instance.isUserActive(a.idUsers, email: a.email);
+        temp.add({
+          'id_users': a.idUsers,
+          'initials': a.initials,
+          'name': a.nameUsers,
+          'phone': a.displayPhone,
+          'email': a.email ?? '-',
+          'role': 'admin',
+          'roleLabel': 'Admin',
+          'area': a.housing?.nameHouse ?? 'Administrator',
           'isActive': active,
         });
       }
@@ -420,33 +440,61 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
   }
 
   List<Map<String, dynamic>> get _filteredUsers {
-    final query = _searchController.text.trim().toLowerCase();
+    final query = _searchQueryLower;
 
-    return _allUsers.where((u) {
-      // Filter kategori: 0: Semua, 1: Petugas, 2: Warga
+    final list = _allUsers.where((u) {
+      // Filter kategori: 0: Semua, 1: Petugas, 2: Warga, 3: Admin
       if (_selectedCategoryIndex == 1 && u['role'] != 'petugas') return false;
       if (_selectedCategoryIndex == 2 && u['role'] != 'warga') return false;
+      if (_selectedCategoryIndex == 3 && u['role'] != 'admin') return false;
 
       if (query.isEmpty) return true;
-      return (u['name'] as String).toLowerCase().contains(query) ||
+      final idStr = (u['id_users']?.toString() ?? '').toLowerCase();
+      return idStr.contains(query) ||
+          '#$idStr'.contains(query) ||
+          (u['name'] as String).toLowerCase().contains(query) ||
           (u['email'] as String).toLowerCase().contains(query) ||
           (u['phone'] as String).toLowerCase().contains(query) ||
           (u['area'] as String).toLowerCase().contains(query);
     }).toList();
+
+    list.sort((a, b) {
+      final nameA = (a['name'] as String? ?? '').toLowerCase();
+      final nameB = (b['name'] as String? ?? '').toLowerCase();
+      final idA = (a['id_users'] as int?) ?? 0;
+      final idB = (b['id_users'] as int?) ?? 0;
+
+      if (_sortOption == 'Nama Z-A') {
+        return nameB.compareTo(nameA);
+      } else if (_sortOption == 'ID Terbaru') {
+        return idB.compareTo(idA);
+      } else if (_sortOption == 'ID Terlama') {
+        return idA.compareTo(idB);
+      } else {
+        // Default: Nama A-Z
+        return nameA.compareTo(nameB);
+      }
+    });
+
+    return list;
   }
+
+  String get _searchQueryLower => _searchController.text.trim().toLowerCase();
 
   Widget _buildCategoryTab(int index, String label, int count) {
     final isSelected = _selectedCategoryIndex == index;
-    return Expanded(
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
       child: InkWell(
         onTap: () {
           setState(() {
             _selectedCategoryIndex = index;
+            _currentPage = 1;
           });
         },
         borderRadius: BorderRadius.circular(20),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: isSelected ? AppColors.primaryGreen : Colors.white,
             borderRadius: BorderRadius.circular(20),
@@ -473,6 +521,14 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
     final list = _filteredUsers;
     final petugasCount = _allUsers.where((u) => u['role'] == 'petugas').length;
     final wargaCount = _allUsers.where((u) => u['role'] == 'warga').length;
+    final adminCount = _allUsers.where((u) => u['role'] == 'admin').length;
+
+    final totalItems = list.length;
+    final totalPages = totalItems == 0 ? 1 : (totalItems / _pageSize).ceil();
+    final safePage = _currentPage.clamp(1, totalPages);
+    final start = totalItems == 0 ? 0 : (safePage - 1) * _pageSize;
+    final end = totalItems == 0 ? 0 : (start + _pageSize > totalItems ? totalItems : start + _pageSize);
+    final pagedList = list.sublist(start, end);
 
     return Scaffold(
       backgroundColor: AppColors.scaffoldBg,
@@ -540,53 +596,102 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
 
                 const SizedBox(height: 18),
 
-                // Kategori Tabs: Semua, Petugas, Warga
-                Row(
-                  children: [
-                    _buildCategoryTab(0, 'Semua', _allUsers.length),
-                    const SizedBox(width: 8),
-                    _buildCategoryTab(1, 'Petugas', petugasCount),
-                    const SizedBox(width: 8),
-                    _buildCategoryTab(2, 'Warga', wargaCount),
-                  ],
+                // Kategori Tabs: Semua, Petugas, Warga, Admin
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildCategoryTab(0, 'Semua', _allUsers.length),
+                      _buildCategoryTab(1, 'Petugas', petugasCount),
+                      _buildCategoryTab(2, 'Warga', wargaCount),
+                      _buildCategoryTab(3, 'Admin', adminCount),
+                    ],
+                  ),
                 ),
 
                 const SizedBox(height: 14),
 
-                // Search Bar
-                TextField(
-                  controller: _searchController,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: Colors.white,
-                    hintText: _selectedCategoryIndex == 1
-                        ? 'Cari nama/email petugas...'
-                        : (_selectedCategoryIndex == 2
-                            ? 'Cari nama/email warga...'
-                            : 'Cari nama, email, atau nomor HP...'),
-                    hintStyle: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.textMuted,
+                // Search Bar & Sort Row
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: (_) => setState(() => _currentPage = 1),
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: InputDecoration(
+                            hintText: 'Cari nama, email, ID...',
+                            hintStyle: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textMuted,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: AppColors.textSecondary,
+                            ),
+                            suffixIcon: _searchController.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close_rounded, size: 16),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _currentPage = 1);
+                                    },
+                                  )
+                                : null,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                        ),
+                      ),
                     ),
-                    prefixIcon: const Icon(
-                      Icons.search_rounded,
-                      size: 20,
-                      color: AppColors.textSecondary,
+                    const SizedBox(width: 8),
+                    Container(
+                      height: 42,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _sortOption,
+                          icon: const Icon(
+                            Icons.sort_rounded,
+                            size: 18,
+                            color: AppColors.primaryGreen,
+                          ),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'Nama A-Z', child: Text('Nama A-Z')),
+                            DropdownMenuItem(value: 'Nama Z-A', child: Text('Nama Z-A')),
+                            DropdownMenuItem(value: 'ID Terbaru', child: Text('ID Terbaru')),
+                            DropdownMenuItem(value: 'ID Terlama', child: Text('ID Terlama')),
+                          ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _sortOption = val;
+                                _currentPage = 1;
+                              });
+                            }
+                          },
+                        ),
+                      ),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                  ),
+                  ],
                 ),
 
                 const SizedBox(height: 16),
@@ -620,9 +725,9 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
                     ),
                   )
                 else
-                  // User Cards List
-                  ...List.generate(list.length, (idx) {
-                    final item = list[idx];
+                  // User Cards List (Paginated)
+                  ...List.generate(pagedList.length, (idx) {
+                    final item = pagedList[idx];
                     final isActive = item['isActive'] as bool;
                     final isPetugas = item['role'] == 'petugas';
 
@@ -761,7 +866,24 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
                     );
                   }),
 
-                const SizedBox(height: 80),
+                if (!_isLoading && totalItems > 0) ...[
+                  const SizedBox(height: 8),
+                  ResikPaginationBar(
+                    currentPage: safePage,
+                    totalItems: totalItems,
+                    pageSize: _pageSize,
+                    onPageChanged: (page) {
+                      setState(() => _currentPage = page);
+                    },
+                    onPageSizeChanged: (size) {
+                      setState(() {
+                        _pageSize = size;
+                        _currentPage = 1;
+                      });
+                    },
+                  ),
+                ],
+                const SizedBox(height: 88),
               ],
             ),
           ),

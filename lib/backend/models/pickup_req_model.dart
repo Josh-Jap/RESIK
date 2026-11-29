@@ -9,6 +9,7 @@ class PickupReqModel {
   status; // 'pending' (Baru), 'in_progress' (Diproses), 'completed' (Selesai), 'cancelled'
   final String? category;
   final String? photo;
+  final int? idPetugas;
   final UserModel? user;
 
   PickupReqModel({
@@ -19,6 +20,7 @@ class PickupReqModel {
     this.status = 'pending',
     this.category,
     this.photo,
+    this.idPetugas,
     this.user,
   });
 
@@ -35,6 +37,11 @@ class PickupReqModel {
       status: map['status'] as String? ?? 'pending',
       category: map['category'] as String?,
       photo: map['photo'] as String?,
+      idPetugas: map['id_petugas'] != null
+          ? int.tryParse(map['id_petugas'].toString())
+          : (map['officer_id'] != null
+              ? int.tryParse(map['officer_id'].toString())
+              : null),
       user: map['User'] != null && map['User'] is Map<String, dynamic>
           ? UserModel.fromMap(map['User'] as Map<String, dynamic>)
           : null,
@@ -55,6 +62,7 @@ class PickupReqModel {
       'status': status ?? 'pending',
       'category': category,
       'photo': safePhoto,
+      if (idPetugas != null && idPetugas! > 0) 'id_petugas': idPetugas,
     };
   }
 
@@ -112,6 +120,7 @@ class PickupReqModel {
     String? status,
     String? category,
     String? photo,
+    int? idPetugas,
     UserModel? user,
   }) {
     return PickupReqModel(
@@ -122,6 +131,7 @@ class PickupReqModel {
       status: status ?? this.status,
       category: category ?? this.category,
       photo: photo ?? this.photo,
+      idPetugas: idPetugas ?? this.idPetugas,
       user: user ?? this.user,
     );
   }

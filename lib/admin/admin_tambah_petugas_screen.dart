@@ -335,7 +335,7 @@ class _AdminTambahPetugasScreenState extends State<AdminTambahPetugasScreen> {
                     ),
                     Switch(
                       value: _isActive,
-                      activeColor: AppColors.primaryGreen,
+                      activeThumbColor: AppColors.primaryGreen,
                       onChanged: (val) => setState(() => _isActive = val),
                     ),
                   ],
