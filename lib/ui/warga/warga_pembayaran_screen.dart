@@ -18,9 +18,13 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
   late List<Map<String, dynamic>> _months;
   int _tarifIuran = 50000;
 
+  String get _formattedTarif =>
+      'Rp${_tarifIuran.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}';
+
   @override
   void initState() {
     super.initState();
+    SupabaseService.instance.paymentVersion.addListener(_onPaymentVersionChanged);
     _loadTarif();
     _months = [
       {'month': 'Januari', 'subtitle': 'Belum bayar', 'status': 'belum_bayar'},
@@ -43,6 +47,19 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
     _loadUserPayments();
   }
 
+  @override
+  void dispose() {
+    SupabaseService.instance.paymentVersion.removeListener(_onPaymentVersionChanged);
+    super.dispose();
+  }
+
+  void _onPaymentVersionChanged() {
+    if (mounted) {
+      _loadTarif();
+      _loadUserPayments();
+    }
+  }
+
   Future<void> _loadTarif() async {
     final t = await SupabaseService.instance.getIuranTarif();
     if (mounted) setState(() => _tarifIuran = t);
@@ -61,6 +78,7 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
             if (idx != -1) {
               _months[idx]['status'] = 'lunas';
               _months[idx]['subtitle'] = 'Lunas';
+              _months[idx]['amount'] = p.amount;
             }
           }
         });
@@ -74,7 +92,7 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
     final String monthName = item['month'];
 
     if (status == 'lunas') {
-      _showLunasBottomSheet(monthName);
+      _showLunasBottomSheet(monthName, paidAmount: item['amount'] as int?);
       return;
     }
 
@@ -148,7 +166,11 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
     }
   }
 
-  void _showLunasBottomSheet(String monthName) {
+  void _showLunasBottomSheet(String monthName, {int? paidAmount}) {
+    final displayAmount = paidAmount != null
+        ? 'Rp${paidAmount.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}'
+        : _formattedTarif;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
@@ -216,7 +238,7 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
                 const SizedBox(height: 16),
                 const Divider(color: AppColors.border, height: 1),
                 const SizedBox(height: 14),
-                _buildReceiptRow('Nominal', 'Rp50.000'),
+                _buildReceiptRow('Nominal', displayAmount),
                 const SizedBox(height: 8),
                 _buildReceiptRow('Biaya Admin', 'Rp0'),
                 const SizedBox(height: 8),
@@ -285,7 +307,12 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
       backgroundColor: AppColors.scaffoldBg, // #F5F3EA
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: _loadUserPayments,
+          onRefresh: () async {
+            await Future.wait([
+              _loadTarif(),
+              _loadUserPayments(),
+            ]);
+          },
           color: AppColors.primaryGreen,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -388,9 +415,9 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
-                        'Rp50.000',
-                        style: TextStyle(
+                      Text(
+                        _formattedTarif,
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: 28,
                           fontWeight: FontWeight.w800,
@@ -522,11 +549,11 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
 
                 // Bottom note
                 Column(
-                  children: const [
+                  children: [
                     Text(
-                      'Iuran kebersihan perumahan sebesar Rp 50.000 / bulan.',
+                      'Iuran kebersihan perumahan sebesar $_formattedTarif / bulan.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.textPrimary,

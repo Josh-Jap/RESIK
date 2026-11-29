@@ -1860,9 +1860,34 @@ class SupabaseService
 
   // ==========================================
   // TARIF IURAN (SETTABLE DENGAN DEFAULT 50.000)
+  // Tersinkronisasi dinamis via Supabase Database (tabel Housing)
   // ==========================================
 
   Future<int> getIuranTarif() async {
+    // 1. Coba ambil tarif iuran aktif dari database Supabase (tabel Housing)
+    if (_client != null) {
+      try {
+        final res = await _client!
+            .from('Housing')
+            .select('house_num')
+            .not('house_num', 'is', null)
+            .limit(1)
+            .maybeSingle();
+        if (res != null && res['house_num'] != null) {
+          final val = int.tryParse(res['house_num'].toString());
+          if (val != null && val > 0) {
+            try {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setInt('resik_iuran_tarif', val);
+            } catch (_) {}
+            return val;
+          }
+        }
+      } catch (e) {
+        debugPrint('Supabase getIuranTarif fallback: $e');
+      }
+    }
+    // 2. Fallback ke SharedPreferences lokal
     try {
       final prefs = await SharedPreferences.getInstance();
       return prefs.getInt('resik_iuran_tarif') ?? 50000;
@@ -1872,12 +1897,28 @@ class SupabaseService
   }
 
   Future<void> setIuranTarif(int amount) async {
+    // 1. Simpan di cache lokal SharedPreferences
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('resik_iuran_tarif', amount);
     } catch (e) {
-      debugPrint('Set iuran tarif error: $e');
+      debugPrint('Set iuran tarif local error: $e');
     }
+
+    // 2. Sinkronisasikan secara dinamis ke Supabase database (tabel Housing)
+    if (_client != null) {
+      try {
+        await _client!
+            .from('Housing')
+            .update({'house_num': amount})
+            .gt('id_house', 0);
+      } catch (e) {
+        debugPrint('Set iuran tarif Supabase error: $e');
+      }
+    }
+
+    // 3. Notifikasi semua layar role warga dan admin secara reaktif
+    paymentVersion.value++;
   }
 
   @override

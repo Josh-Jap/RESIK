@@ -68,10 +68,12 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
   int _lunasCount = 0;
   int _belumLunasCount = 0;
   int _tarifIuran = 50000;
+  int _totalYearIncome = 0;
 
   @override
   void initState() {
     super.initState();
+    SupabaseService.instance.paymentVersion.addListener(_fetchPaymentData);
     _fetchPaymentData();
   }
 
@@ -157,6 +159,19 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
 
       final dynamicYears = _buildDynamicYears(payments);
       final selectedYearInt = int.tryParse(_selectedYear);
+
+      // Total Pemasukan Tahunan (Januari - Desember pada tahun terpilih)
+      final yearPayments = payments.where((p) {
+        final pYear = p.year ?? p.paidAt?.year;
+        return pYear == selectedYearInt;
+      }).toList();
+
+      int yearIncome = 0;
+      for (final p in yearPayments) {
+        yearIncome += (p.amount ?? tarif);
+      }
+
+      // Pembayaran khusus bulan terpilih
       final monthPayments = payments
           .where(
             (p) =>
@@ -203,6 +218,7 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
           _residents.clear();
           _residents.addAll(list);
           _totalIncome = income;
+          _totalYearIncome = yearIncome;
           _lunasCount = lunasCount;
           _belumLunasCount = belumLunasCount;
         });
@@ -212,6 +228,7 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
 
   @override
   void dispose() {
+    SupabaseService.instance.paymentVersion.removeListener(_fetchPaymentData);
     _searchController.dispose();
     super.dispose();
   }
@@ -422,25 +439,26 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
 
                 const SizedBox(height: 16),
 
-                // 4 Metric Cards (2x2 Grid)
+                // Ringkasan Pemasukan Bulanan & Tahunan
                 Row(
                   children: [
                     Expanded(
                       child: _buildMetricCard(
-                        icon: Icons.account_balance_wallet_outlined,
-                        title: 'Total Pemasukan',
+                        icon: Icons.calendar_month_rounded,
+                        title: 'Pemasukan Bulanan',
                         value:
                             'Rp${_totalIncome.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}',
-                        sub: 'Uang diterima',
+                        sub: 'Bulan $_selectedMonth $_selectedYear',
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: _buildMetricCard(
-                        icon: Icons.check_circle_outline_rounded,
-                        title: 'Sudah Bayar',
-                        value: '$_lunasCount warga',
-                        sub: 'Iuran sudah lunas',
+                        icon: Icons.account_balance_wallet_rounded,
+                        title: 'Total Pemasukan Tahunan',
+                        value:
+                            'Rp${_totalYearIncome.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}',
+                        sub: 'Tahun $_selectedYear (Jan–Des)',
                       ),
                     ),
                   ],
@@ -452,23 +470,32 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
                   children: [
                     Expanded(
                       child: _buildMetricCard(
-                        icon: Icons.people_outline_rounded,
-                        title: 'Belum Bayar',
-                        value: '$_belumLunasCount warga',
-                        sub: 'Iuran belum lunas',
+                        icon: Icons.check_circle_outline_rounded,
+                        title: 'Sudah Bayar',
+                        value: '$_lunasCount warga',
+                        sub: 'Iuran $_selectedMonth lunas',
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: _buildMetricCard(
-                        icon: Icons.receipt_long_outlined,
-                        title: 'Total Tunggakan',
-                        value:
-                            'Rp${(_belumLunasCount * _tarifIuran).toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}',
-                        sub: 'Uang belum dibayar',
+                        icon: Icons.people_outline_rounded,
+                        title: 'Belum Bayar',
+                        value: '$_belumLunasCount warga',
+                        sub: 'Iuran $_selectedMonth belum',
                       ),
                     ),
                   ],
+                ),
+
+                const SizedBox(height: 10),
+
+                _buildMetricCard(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'Total Tunggakan ($_selectedMonth)',
+                  value:
+                      'Rp${(_belumLunasCount * _tarifIuran).toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}',
+                  sub: 'Uang belum dibayar oleh $_belumLunasCount warga',
                 ),
 
                 const SizedBox(height: 12),

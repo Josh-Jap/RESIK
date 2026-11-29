@@ -15,7 +15,6 @@ class PetugasDetailLaporanScreen extends StatefulWidget {
 
 class _PetugasDetailLaporanScreenState
     extends State<PetugasDetailLaporanScreen> {
-  bool _isAccepted = false;
 
   @override
   Widget build(BuildContext context) {
@@ -339,7 +338,6 @@ class _PetugasDetailLaporanScreenState
                 child: ElevatedButton.icon(
                   onPressed: () {
                     setState(() {
-                      _isAccepted = true;
                     });
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(

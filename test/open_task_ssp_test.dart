@@ -130,14 +130,14 @@ void main() {
       const pageSize = 10;
 
       // Page 1
-      final p1 = data.sublist(0, 10);
-      expect(p1.length, 10);
+      final p1 = data.sublist(0, pageSize);
+      expect(p1.length, pageSize);
       expect(p1.first, 'Item 1');
       expect(p1.last, 'Item 10');
 
       // Page 2
-      final p2 = data.sublist(10, 20);
-      expect(p2.length, 10);
+      final p2 = data.sublist(pageSize, pageSize * 2);
+      expect(p2.length, pageSize);
       expect(p2.first, 'Item 11');
       expect(p2.last, 'Item 20');
 

@@ -222,24 +222,24 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
 
               const SizedBox(height: 16),
 
-              // 4 Metric Cards (2x2 Grid)
+              // Ringkasan Pemasukan Bulanan & Tahunan
               Row(
                 children: [
                   Expanded(
                     child: _buildMetricCard(
-                      icon: Icons.account_balance_wallet_outlined,
-                      title: 'Total Pemasukan',
+                      icon: Icons.calendar_month_rounded,
+                      title: 'Pemasukan Bulanan',
                       value: 'Rp4.800.000',
-                      sub: 'Uang diterima',
+                      sub: 'Bulan $_selectedMonth $_selectedYear',
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: _buildMetricCard(
-                      icon: Icons.check_circle_outline_rounded,
-                      title: 'Sudah Bayar',
-                      value: '96 warga',
-                      sub: 'Iuran sudah lunas',
+                      icon: Icons.account_balance_wallet_rounded,
+                      title: 'Total Pemasukan Tahunan',
+                      value: 'Rp57.600.000',
+                      sub: 'Tahun $_selectedYear (Jan–Des)',
                     ),
                   ),
                 ],

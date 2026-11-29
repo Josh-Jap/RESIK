@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/app_colors.dart';
 import '../widgets/resik_avatar_badge.dart';
+import '../backend/backend.dart';
 import 'warga_qris_screen.dart';
 
 class WargaPembayaranScreen extends StatefulWidget {
@@ -15,10 +16,15 @@ class WargaPembayaranScreen extends StatefulWidget {
 class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
   // Statuses: 'lunas' (hijau), 'belum_bayar' (kuning), 'telat' (merah), 'mendatang' (abu)
   late List<Map<String, dynamic>> _months;
+  int _tarifIuran = 50000;
+
+  String get _formattedTarif =>
+      'Rp${_tarifIuran.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}';
 
   @override
   void initState() {
     super.initState();
+    _loadTarif();
     _months = [
       {'month': 'Januari', 'subtitle': 'Lunas', 'status': 'lunas'},
       {'month': 'Februari', 'subtitle': 'Lunas', 'status': 'lunas'},
@@ -144,7 +150,7 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
                 const SizedBox(height: 16),
                 const Divider(color: AppColors.border, height: 1),
                 const SizedBox(height: 14),
-                _buildReceiptRow('Nominal', 'Rp50.000'),
+                _buildReceiptRow('Nominal', _formattedTarif),
                 const SizedBox(height: 8),
                 _buildReceiptRow('Biaya Admin', 'Rp0'),
                 const SizedBox(height: 8),
@@ -177,6 +183,11 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
         );
       },
     );
+  }
+
+  Future<void> _loadTarif() async {
+    final t = await SupabaseService.instance.getIuranTarif();
+    if (mounted) setState(() => _tarifIuran = t);
   }
 
   Widget _buildReceiptRow(String label, String value) {
@@ -303,9 +314,9 @@ class _WargaPembayaranScreenState extends State<WargaPembayaranScreen> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      'Rp50.000',
-                      style: TextStyle(
+                    Text(
+                      _formattedTarif,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
