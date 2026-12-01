@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../../backend/backend.dart';
 import '../widgets/resik_avatar_badge.dart';
+import 'dart:typed_data';
 import '../widgets/resik_week_date_selector.dart';
+import '../widgets/resik_image_picker_dialog.dart';
 
 class PetugasJadwalScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
@@ -102,6 +104,10 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
     final notesController = TextEditingController();
 
     bool isSubmitting = false;
+    String? proofPhotoPath;
+    Uint8List? proofPhotoBytes;
+    String? proofPhotoName;
+    bool hasProofPhoto = false;
 
     showDialog(
       context: context,
@@ -231,6 +237,75 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 14),
+              const Text(
+                'Foto Bukti Pengangkutan * (Wajib)',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              InkWell(
+                onTap: () async {
+                  final res = await ResikImagePickerDialog.show(
+                    modalCtx,
+                    hasExistingPhoto: hasProofPhoto,
+                  );
+                  if (res != null) {
+                    setModalState(() {
+                      if (res.isDeleted) {
+                        hasProofPhoto = false;
+                        proofPhotoPath = null;
+                        proofPhotoBytes = null;
+                        proofPhotoName = null;
+                      } else {
+                        hasProofPhoto = true;
+                        proofPhotoPath = res.filePath;
+                        proofPhotoBytes = res.fileBytes;
+                        proofPhotoName = res.fileName;
+                      }
+                    });
+                  }
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: hasProofPhoto ? const Color(0xFFE4F7EC) : Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: hasProofPhoto ? AppColors.primaryGreen : Colors.red.shade200,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        hasProofPhoto ? Icons.check_circle_rounded : Icons.add_a_photo_outlined,
+                        color: hasProofPhoto ? AppColors.primaryGreen : Colors.red.shade700,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          hasProofPhoto
+                              ? 'Foto terpasang: ${proofPhotoName ?? "Bukti"}'
+                              : 'Klik untuk unggah foto bukti pengangkutan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: hasProofPhoto ? AppColors.primaryGreen : Colors.red.shade800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -264,6 +339,18 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
                       return;
                     }
 
+                    if (!hasProofPhoto || proofPhotoName == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Validasi Gagal: Petugas wajib mengunggah foto bukti setelah melakukan pengangkutan sampah!',
+                          ),
+                          backgroundColor: AppColors.danger,
+                        ),
+                      );
+                      return;
+                    }
+
                     if (schedule.idSchedule == null ||
                         schedule.idSchedule! <= 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -280,6 +367,18 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
                     setModalState(() => isSubmitting = true);
 
                     try {
+                      String? uploadedProofUrl = await SupabaseService.instance.uploadLaporanPhoto(
+                        filePath: proofPhotoPath,
+                        fileBytes: proofPhotoBytes,
+                        fileName: proofPhotoName!,
+                      );
+                      if (uploadedProofUrl == null) {
+                        final isBlob = proofPhotoPath != null && proofPhotoPath!.startsWith('blob:');
+                        uploadedProofUrl = (!isBlob && proofPhotoPath != null && proofPhotoPath!.length <= 500)
+                            ? proofPhotoPath
+                            : proofPhotoName;
+                      }
+
                       final currentUser = await SupabaseService.instance
                           .ensureCurrentUserSynced();
                       await SupabaseService.instance.recordWasteReport(
@@ -289,6 +388,7 @@ class PetugasJadwalScreenState extends State<PetugasJadwalScreen> {
                         idSchedule: schedule.idSchedule,
                         officerName: currentUser?.nameUsers,
                         notes: notesController.text.trim(),
+                        proofPhoto: uploadedProofUrl,
                       );
 
                       if (ctx.mounted) Navigator.of(ctx).pop();

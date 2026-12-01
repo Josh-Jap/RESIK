@@ -28,6 +28,8 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
       GlobalKey<AdminSampahScreenState>();
   final GlobalKey<AdminJadwalScreenState> _jadwalKey =
       GlobalKey<AdminJadwalScreenState>();
+  final GlobalKey<AdminPaymentScreenState> _paymentKey =
+      GlobalKey<AdminPaymentScreenState>();
 
   @override
   void initState() {
@@ -37,7 +39,7 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
 
   void _onTabSelected(int index, {String? filter}) {
     setState(() {
-      if (filter != null) {
+      if (filter != null && index == 1) {
         _laporanFilter = filter;
       }
       _currentIndex = index;
@@ -53,6 +55,11 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
       _sampahKey.currentState?.refreshData();
     } else if (index == 3) {
       _jadwalKey.currentState?.refreshSchedules();
+    } else if (index == 6) {
+      if (filter != null) {
+        _paymentKey.currentState?.setFilter(filter);
+      }
+      _paymentKey.currentState?.refreshData();
     }
   }
 
@@ -69,7 +76,7 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
       AdminJadwalScreen(key: _jadwalKey, onNavigateTab: _onTabSelected),
       const AdminPetugasScreen(),
       const AdminAkunScreen(),
-      const AdminPaymentScreen(),
+      AdminPaymentScreen(key: _paymentKey, onNavigateTab: _onTabSelected),
     ];
 
     return Scaffold(

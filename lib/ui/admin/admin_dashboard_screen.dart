@@ -23,12 +23,17 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
   int _completedCount = 0;
   int _inProgressCount = 0;
   int _pendingCount = 0;
+  int _unpaidCount = 0;
+  int _paidCount = 0;
+  int _monthIncome = 0;
+  String _currentMonthName = '';
   bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
     _supabaseService.pickupVersion.addListener(_onPickupChanged);
+    _supabaseService.paymentVersion.addListener(_onPickupChanged);
     _loadDashboardData();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _promptHousingIfFirstTime();
@@ -42,6 +47,7 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
   @override
   void dispose() {
     _supabaseService.pickupVersion.removeListener(_onPickupChanged);
+    _supabaseService.paymentVersion.removeListener(_onPickupChanged);
     super.dispose();
   }
 
@@ -128,6 +134,7 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
     setState(() => _isLoading = true);
     try {
       final reports = await _supabaseService.getAllPickupRequests();
+      final paymentStats = await _supabaseService.getPaymentStats();
 
       final completed = reports.where((r) => r.statusLabel == 'Selesai').length;
       final inProgress = reports.where((r) => r.statusLabel == 'Diproses').length;
@@ -157,6 +164,10 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
           _completedCount = completed;
           _inProgressCount = inProgress;
           _pendingCount = pending;
+          _unpaidCount = paymentStats['belumLunasCount'] as int? ?? 0;
+          _paidCount = paymentStats['lunasCount'] as int? ?? 0;
+          _monthIncome = paymentStats['totalCollected'] as int? ?? 0;
+          _currentMonthName = paymentStats['month'] as String? ?? '';
           _queueReports = queue.take(3).toList();
           _recentActivities = activities.take(4).toList();
           _isLoading = false;
@@ -401,6 +412,109 @@ class AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       onTap: () => widget.onNavigateTab?.call(6),
                     ),
                   ],
+                ),
+
+                const SizedBox(height: 20),
+
+                // ==========================================
+                // CARD MONITORING PEMBAYARAN & TUNGGAKAN
+                // ==========================================
+                Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    onTap: () => widget.onNavigateTab?.call(6, filter: 'Belum Lunas'),
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _unpaidCount > 0
+                              ? Colors.red.shade200
+                              : AppColors.primaryGreen.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: _unpaidCount > 0
+                                  ? Colors.red.shade50
+                                  : AppColors.primaryGreen.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              Icons.account_balance_wallet_outlined,
+                              color: _unpaidCount > 0
+                                  ? AppColors.danger
+                                  : AppColors.primaryGreen,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Monitoring Iuran $_currentMonthName',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '$_paidCount Lunas · Masuk Rp${_monthIncome.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _unpaidCount > 0
+                                  ? AppColors.danger
+                                  : AppColors.primaryGreen,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _unpaidCount > 0
+                                      ? '$_unpaidCount Belum Lunas'
+                                      : 'Semua Lunas',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                const Icon(
+                                  Icons.arrow_forward_ios_rounded,
+                                  size: 10,
+                                  color: Colors.white,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
 
                 const SizedBox(height: 22),

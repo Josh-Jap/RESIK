@@ -30,6 +30,18 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
   void initState() {
     super.initState();
     _fetchUsers();
+    SupabaseService.instance.userVersion.addListener(_onUserVersionChanged);
+  }
+
+  void _onUserVersionChanged() {
+    if (mounted) _fetchUsers();
+  }
+
+  @override
+  void dispose() {
+    SupabaseService.instance.userVersion.removeListener(_onUserVersionChanged);
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchUsers() async {
@@ -124,21 +136,37 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
             onPressed: () async {
               Navigator.of(ctx).pop();
               final userId = item['id_users'] as int?;
-              if (userId != null) {
-                await SupabaseService.instance.toggleUserActiveStatus(userId, newStatus);
-              }
-              setState(() {
-                item['isActive'] = newStatus;
-              });
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Akun "${item['name']}" berhasil ${newStatus ? 'diaktifkan' : 'dinonaktifkan'}!',
-                    ),
-                    backgroundColor: newStatus ? AppColors.primaryGreen : AppColors.danger,
-                  ),
+              final email = item['email'] as String?;
+              try {
+                await SupabaseService.instance.toggleUserActiveStatus(
+                  userId ?? 0,
+                  newStatus,
+                  email: email,
                 );
+                if (mounted) {
+                  setState(() {
+                    item['isActive'] = newStatus;
+                  });
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Akun "${item['name']}" berhasil ${newStatus ? 'diaktifkan' : 'dinonaktifkan'}!',
+                      ),
+                      backgroundColor: newStatus ? AppColors.primaryGreen : AppColors.danger,
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Gagal mengubah status akun: ${e.toString().replaceAll('Exception: ', '')}',
+                      ),
+                      backgroundColor: AppColors.danger,
+                    ),
+                  );
+                }
               }
             },
             style: ElevatedButton.styleFrom(
@@ -433,11 +461,7 @@ class _AdminPetugasScreenState extends State<AdminPetugasScreen> {
     );
   }
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
+
 
   List<Map<String, dynamic>> get _filteredUsers {
     final query = _searchQueryLower;

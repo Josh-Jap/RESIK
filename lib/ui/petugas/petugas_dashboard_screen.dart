@@ -167,15 +167,10 @@ class PetugasDashboardScreenState extends State<PetugasDashboardScreen> {
             onPressed: () => Navigator.pop(ctx, 'batal'),
             child: const Text('Batal'),
           ),
-          OutlinedButton(
-            onPressed: () => Navigator.pop(ctx, 'langsung'),
-            style: OutlinedButton.styleFrom(foregroundColor: AppColors.primaryGreen),
-            child: const Text('Selesai'),
-          ),
           ElevatedButton.icon(
             onPressed: () => Navigator.pop(ctx, 'foto'),
             icon: const Icon(Icons.camera_alt_outlined, size: 16),
-            label: const Text('Foto & Selesai'),
+            label: const Text('Ambil Foto Bukti & Selesai'),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primaryGreen,
               foregroundColor: Colors.white,
@@ -185,25 +180,30 @@ class PetugasDashboardScreenState extends State<PetugasDashboardScreen> {
       ),
     );
 
-    if (option == null || option == 'batal' || !mounted) return;
+    if (option != 'foto' || !mounted) return;
 
-    String? proofUrl;
-    if (option == 'foto') {
-      final pickerRes = await ResikImagePickerDialog.show(context);
-      if (!mounted) return;
-      if (pickerRes != null && !pickerRes.isDeleted) {
-        proofUrl = await SupabaseService.instance.uploadLaporanPhoto(
-          filePath: pickerRes.filePath,
-          fileBytes: pickerRes.fileBytes,
-          fileName: pickerRes.fileName,
-        );
-        if (proofUrl == null) {
-          final isBlob = pickerRes.filePath != null && pickerRes.filePath!.startsWith('blob:');
-          proofUrl = (!isBlob && pickerRes.filePath != null && pickerRes.filePath!.length <= 500)
-              ? pickerRes.filePath
-              : pickerRes.fileName;
-        }
-      }
+    final pickerRes = await ResikImagePickerDialog.show(context);
+    if (!mounted) return;
+    if (pickerRes == null || pickerRes.isDeleted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Validasi Gagal: Foto bukti pengangkutan wajib diunggah untuk menyelesaikan tugas.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
+
+    String? proofUrl = await SupabaseService.instance.uploadLaporanPhoto(
+      filePath: pickerRes.filePath,
+      fileBytes: pickerRes.fileBytes,
+      fileName: pickerRes.fileName,
+    );
+    if (proofUrl == null) {
+      final isBlob = pickerRes.filePath != null && pickerRes.filePath!.startsWith('blob:');
+      proofUrl = (!isBlob && pickerRes.filePath != null && pickerRes.filePath!.length <= 500)
+          ? pickerRes.filePath
+          : pickerRes.fileName;
     }
 
     try {

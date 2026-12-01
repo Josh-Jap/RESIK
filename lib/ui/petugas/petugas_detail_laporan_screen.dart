@@ -68,6 +68,15 @@ class _PetugasDetailLaporanScreenState
   }
 
   Future<void> _handleComplete() async {
+    if (!_hasProofPhoto || _proofPhotoName == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Validasi Gagal: Petugas wajib mengunggah foto bukti pengangkutan sebelum menyelesaikan laporan.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
     final reportId = widget.reportData?['id'];
     setState(() => _isProcessing = true);
     try {
@@ -474,11 +483,33 @@ class _PetugasDetailLaporanScreenState
                     ),
                   ),
                 )
-              else if (isInProgress)
+              else if (isInProgress) ...[
+                if (!_hasProofPhoto)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.red.shade200),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.warning_amber_rounded, color: Colors.red.shade700, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Wajib mengunggah foto bukti pengangkutan sampah sebelum tombol Selesai dapat digunakan.',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.red.shade800),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 SizedBox(
                   height: 48,
                   child: ElevatedButton.icon(
-                    onPressed: _isProcessing ? null : _handleComplete,
+                    onPressed: (_isProcessing || !_hasProofPhoto) ? null : _handleComplete,
                     icon: const Icon(Icons.task_alt_rounded, size: 20),
                     label: const Text(
                       'Selesaikan Pengambilan',
@@ -490,13 +521,16 @@ class _PetugasDetailLaporanScreenState
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF1E7E34), // Darker green
                       foregroundColor: Colors.white,
+                      disabledBackgroundColor: AppColors.border,
+                      disabledForegroundColor: AppColors.textMuted,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                   ),
-                )
+                ),
+              ]
               else
                 Container(
                   padding: const EdgeInsets.symmetric(vertical: 14),

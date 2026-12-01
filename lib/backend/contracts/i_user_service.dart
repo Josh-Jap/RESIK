@@ -20,4 +20,6 @@ abstract class IUserService {
     String? password,
     String? currentEmail,
   });
+  Future<void> toggleUserActiveStatus(int idUsers, bool isActive, {String? email});
+  Future<bool> isUserActive(int? idUsers, {String? email});
 }

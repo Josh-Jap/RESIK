@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../../backend/backend.dart';
 import '../widgets/resik_logo.dart';
+import '../widgets/resik_policy_dialog.dart';
 
 class WargaRegisterScreen extends StatefulWidget {
   const WargaRegisterScreen({super.key});
@@ -21,6 +22,7 @@ class _WargaRegisterScreenState extends State<WargaRegisterScreen> {
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _isLoading = false;
+  bool _agreedToPolicy = false;
 
   @override
   void dispose() {
@@ -43,6 +45,26 @@ class _WargaRegisterScreenState extends State<WargaRegisterScreen> {
         ),
       );
       return;
+    }
+
+    // Tampilkan peraturan/policy aplikasi jika warga belum menyetujuinya
+    if (!_agreedToPolicy) {
+      final agreed = await ResikPolicyDialog.show(
+        context,
+        initialAgreed: _agreedToPolicy,
+      );
+      if (agreed != true) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Anda harus menyetujui peraturan & kebijakan layanan sebelum mendaftar.'),
+              backgroundColor: AppColors.danger,
+            ),
+          );
+        }
+        return;
+      }
+      setState(() => _agreedToPolicy = true);
     }
 
     setState(() => _isLoading = true);
@@ -471,7 +493,64 @@ class _WargaRegisterScreenState extends State<WargaRegisterScreen> {
                     ),
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
+
+                  // Policy Checkbox & Link
+                  InkWell(
+                    onTap: () async {
+                      final agreed = await ResikPolicyDialog.show(
+                        context,
+                        initialAgreed: _agreedToPolicy,
+                      );
+                      if (agreed != null) {
+                        setState(() => _agreedToPolicy = agreed);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: Checkbox(
+                              value: _agreedToPolicy,
+                              onChanged: (val) {
+                                setState(() => _agreedToPolicy = val ?? false);
+                              },
+                              activeColor: AppColors.primaryGreen,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: RichText(
+                              text: const TextSpan(
+                                style: TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                                children: [
+                                  TextSpan(text: 'Saya telah membaca dan menyetujui '),
+                                  TextSpan(
+                                    text: 'Peraturan & Kebijakan Layanan',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primaryGreen,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
 
                   // Submit Button
                   SizedBox(

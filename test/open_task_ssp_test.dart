@@ -85,8 +85,13 @@ void main() {
       expect(claim2['success'], isFalse);
       expect(claim2['message'], contains('masih memiliki 1 tugas aktif'));
 
-      // Selesaikan tugas pertama
-      await service.updatePickupStatus(r1.idPickup!, 'completed', idPetugas: officerId);
+      // Selesaikan tugas pertama (dengan foto bukti wajib petugas)
+      await service.updatePickupStatus(
+        r1.idPickup!,
+        'completed',
+        idPetugas: officerId,
+        proofPhoto: 'proof_collection.jpg',
+      );
 
       // Setelah tugas pertama selesai, officer tidak punya tugas aktif lagi
       final activeAfter = await service.getActivePickupForOfficer(officerId);

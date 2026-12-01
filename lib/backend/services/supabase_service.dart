@@ -3,7 +3,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../ui/admin/admin_login_screen.dart';
 import '../contracts/i_auth_service.dart';
 import '../contracts/i_housing_service.dart';
 import '../contracts/i_user_service.dart';
@@ -41,11 +44,19 @@ class SupabaseService
 
   static const String _sessionPrefsKey = 'saved_user_session';
 
+  // Global navigator key untuk menghentikan akses dan redirect saat akun dinonaktifkan
+  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+  Timer? _statusCheckTimer;
+  RealtimeChannel? _userStatusChannel;
+  bool enableHeartbeatTimer = !Platform.environment.containsKey('FLUTTER_TEST');
+
   // Reactive version notifiers untuk sinkronisasi otomatis antar tab & role
   final ValueNotifier<int> pickupVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> scheduleVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> wasteLogVersion = ValueNotifier<int>(0);
   final ValueNotifier<int> paymentVersion = ValueNotifier<int>(0);
+  final ValueNotifier<int> userVersion = ValueNotifier<int>(0);
 
   // Active user session
   UserModel? _currentUser;
@@ -56,6 +67,140 @@ class SupabaseService
   void setCurrentUser(UserModel? user) {
     _currentUser = user;
     _saveSessionToPrefs(user);
+    if (user != null) {
+      _startUserStatusMonitoring(user);
+    } else {
+      _statusCheckTimer?.cancel();
+      _statusCheckTimer = null;
+      try {
+        _userStatusChannel?.unsubscribe();
+      } catch (_) {}
+      _userStatusChannel = null;
+    }
+  }
+
+  /// Memaksa keluar (logout) dan memutus akses aplikasi secara langsung ketika akun dinonaktifkan
+  Future<void> forceLogoutAndRedirect([String? message]) async {
+    _statusCheckTimer?.cancel();
+    _statusCheckTimer = null;
+    try {
+      await _userStatusChannel?.unsubscribe();
+    } catch (_) {}
+    _userStatusChannel = null;
+
+    final userToKick = _currentUser;
+    _currentUser = null;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_sessionPrefsKey);
+    } catch (_) {}
+
+    if (_client != null) {
+      try {
+        await _client!.auth.signOut();
+      } catch (_) {}
+    }
+
+    debugPrint('forceLogoutAndRedirect triggered for user: ${userToKick?.email}');
+
+    final nav = navigatorKey.currentState;
+    if (nav != null) {
+      nav.pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => AdminLoginScreen(
+            deactivatedMessage: message ??
+                'Akun Anda telah dinonaktifkan oleh Administrator. Akses aplikasi dihentikan.',
+          ),
+        ),
+        (route) => false,
+      );
+    }
+  }
+
+  /// Memulai monitoring status keaktifan user (via Supabase Realtime & Heartbeat Polling)
+  void _startUserStatusMonitoring(UserModel user) {
+    _statusCheckTimer?.cancel();
+    _statusCheckTimer = null;
+    try {
+      _userStatusChannel?.unsubscribe();
+    } catch (_) {}
+    _userStatusChannel = null;
+
+    final role = (user.role ?? '').toLowerCase();
+    if (role == 'admin') return;
+
+    // 1. Supabase Realtime Channel
+    if (_client != null && user.idUsers != null && user.idUsers! > 0) {
+      try {
+        _userStatusChannel = _client!
+            .channel('user-active-monitor-${user.idUsers}')
+            .onPostgresChanges(
+              event: PostgresChangeEvent.update,
+              schema: 'public',
+              table: 'User',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'id_users',
+                value: user.idUsers!,
+              ),
+              callback: (payload) {
+                final newRecord = payload.newRecord;
+                final activeVal = newRecord['is_active'];
+                final isActive = activeVal == true ||
+                    activeVal.toString() == 'true' ||
+                    activeVal == 1;
+                if (!isActive) {
+                  forceLogoutAndRedirect(
+                    'Akun Anda telah dinonaktifkan oleh Administrator. Akses aplikasi dihentikan.',
+                  );
+                }
+              },
+            )
+            .subscribe();
+      } catch (e) {
+        debugPrint('Supabase realtime user monitor setup error: $e');
+      }
+    }
+
+    // 2. Failsafe periodic polling (setiap 3 detik)
+    if (!enableHeartbeatTimer) return;
+    _statusCheckTimer = Timer.periodic(const Duration(seconds: 3), (timer) async {
+      if (_currentUser == null) {
+        timer.cancel();
+        return;
+      }
+      final active = await isUserActive(_currentUser!.idUsers, email: _currentUser!.email);
+      if (!active) {
+        timer.cancel();
+        await forceLogoutAndRedirect(
+          'Akun Anda telah dinonaktifkan oleh Administrator. Akses aplikasi dihentikan.',
+        );
+      }
+    });
+  }
+
+  /// Memverifikasi bahwa user saat ini aktif sebelum mengizinkan operasi database
+  Future<void> _assertUserIsActive() async {
+    if (_currentUser == null) return;
+    final role = (_currentUser!.role ?? '').toLowerCase();
+    if (role == 'admin') return;
+
+    if (!_currentUser!.isActive) {
+      await forceLogoutAndRedirect(
+        'Akun Anda telah dinonaktifkan oleh Administrator. Akses aplikasi dihentikan.',
+      );
+      throw Exception('Akses ditolak: Akun Anda telah dinonaktifkan oleh Administrator.');
+    }
+
+    final active = await isUserActive(_currentUser!.idUsers, email: _currentUser!.email);
+    if (!active) {
+      _currentUser = _currentUser!.copyWith(isActive: false);
+      await forceLogoutAndRedirect(
+        'Akun Anda telah dinonaktifkan oleh Administrator. Akses aplikasi dihentikan.',
+      );
+      throw Exception('Akses ditolak: Akun Anda telah dinonaktifkan oleh Administrator.');
+    }
   }
 
   /// Memastikan sesi pengguna aktif memiliki id_users yang valid dari tabel User Supabase
@@ -178,7 +323,16 @@ class SupabaseService
         }
       }
 
-      _currentUser = user;
+      // Verifikasi keaktifan akun sebelum memulihkan sesi
+      final isActive = await isUserActive(user.idUsers, email: user.email);
+      if (!isActive) {
+        debugPrint('Sesi akun \${user.email} dinonaktifkan. Menghapus sesi.');
+        await logout();
+        return null;
+      }
+
+      _currentUser = user.copyWith(isActive: true);
+      _startUserStatusMonitoring(_currentUser!);
       return _currentUser;
     } catch (e) {
       debugPrint('Gagal memulihkan sesi: $e');
@@ -231,6 +385,12 @@ class SupabaseService
   }) async {
     final cleanEmail = email.trim().toLowerCase();
     final cleanPassword = password.trim();
+
+    // Verifikasi status keaktifan akun pengguna di awal login
+    final isEmailActive = await isUserActive(null, email: cleanEmail);
+    if (!isEmailActive) {
+      throw Exception('Akun Anda telah dinonaktifkan oleh Administrator. Silakan hubungi admin komplek.');
+    }
 
     // Cek apakah ada password yang diubah dan disimpan secara lokal di perangkat
     final prefs = await SharedPreferences.getInstance();
@@ -335,9 +495,14 @@ class SupabaseService
         final h = await getHousingById(user.idHouse!);
         if (h != null) user = user.copyWith(housing: h);
       }
-      _currentUser = user;
-      await _saveSessionToPrefs(user);
-      return user;
+      final isActive = await isUserActive(user.idUsers, email: cleanEmail);
+      if (!isActive) {
+        throw Exception('Akun Anda telah dinonaktifkan oleh Administrator. Silakan hubungi admin komplek.');
+      }
+      _currentUser = user.copyWith(isActive: true);
+      await _saveSessionToPrefs(_currentUser);
+      _startUserStatusMonitoring(_currentUser!);
+      return _currentUser;
     }
 
     // 2. Cek Akun Pengguna (Petugas, Warga, dll) langsung di tabel DB 'User'
@@ -377,9 +542,10 @@ class SupabaseService
                 final h = await getHousingById(fullUser.idHouse!);
                 if (h != null) fullUser = fullUser.copyWith(housing: h);
               }
-              _currentUser = fullUser;
-              await _saveSessionToPrefs(fullUser);
-              return fullUser;
+              _currentUser = fullUser.copyWith(isActive: true);
+              await _saveSessionToPrefs(_currentUser);
+              _startUserStatusMonitoring(_currentUser!);
+              return _currentUser;
             } else if (isMatch) {
               // Untuk Warga jika password tabel DB cocok langsung, bisa langsung login
               var fullUser = userDb;
@@ -387,9 +553,10 @@ class SupabaseService
                 final h = await getHousingById(fullUser.idHouse!);
                 if (h != null) fullUser = fullUser.copyWith(housing: h);
               }
-              _currentUser = fullUser;
-              await _saveSessionToPrefs(fullUser);
-              return fullUser;
+              _currentUser = fullUser.copyWith(isActive: true);
+              await _saveSessionToPrefs(_currentUser);
+              _startUserStatusMonitoring(_currentUser!);
+              return _currentUser;
             }
           }
         }
@@ -443,12 +610,21 @@ class SupabaseService
           }
         }
 
-        _currentUser = user;
-        await _saveSessionToPrefs(user);
-        if (!_fallbackUsers.any((u) => u.email?.toLowerCase() == cleanEmail)) {
-          _fallbackUsers.add(user);
+        final isActive = await isUserActive(user.idUsers, email: cleanEmail);
+        if (!isActive) {
+          try {
+            await _client!.auth.signOut();
+          } catch (_) {}
+          throw Exception('Akun Anda telah dinonaktifkan oleh Administrator. Silakan hubungi admin komplek.');
         }
-        return user;
+
+        _currentUser = user.copyWith(isActive: true);
+        await _saveSessionToPrefs(_currentUser);
+        _startUserStatusMonitoring(_currentUser!);
+        if (!_fallbackUsers.any((u) => u.email?.toLowerCase() == cleanEmail)) {
+          _fallbackUsers.add(_currentUser!);
+        }
+        return _currentUser;
       } on AuthException catch (e) {
         debugPrint('Supabase AuthException: ${e.message}');
         final msg = e.message.toLowerCase();
@@ -499,9 +675,10 @@ class SupabaseService
           _fallbackUsers[matchedIndex] = matched;
         }
       }
-      _currentUser = matched;
-      await _saveSessionToPrefs(matched);
-      return matched;
+      _currentUser = matched.copyWith(isActive: true);
+      await _saveSessionToPrefs(_currentUser);
+      _startUserStatusMonitoring(_currentUser!);
+      return _currentUser;
     }
 
     throw Exception('Akun dengan email "$cleanEmail" belum terdaftar.');
@@ -604,6 +781,13 @@ class SupabaseService
 
   @override
   Future<void> logout() async {
+    _statusCheckTimer?.cancel();
+    _statusCheckTimer = null;
+    try {
+      await _userStatusChannel?.unsubscribe();
+    } catch (_) {}
+    _userStatusChannel = null;
+
     _currentUser = null;
     await _saveSessionToPrefs(null);
     if (_client != null) {
@@ -1220,68 +1404,149 @@ class SupabaseService
     }
   }
 
-  Future<void> toggleUserActiveStatus(int idUsers, bool isActive) async {
-    // 1. Update ke Supabase
+  @override
+  Future<void> toggleUserActiveStatus(
+    int idUsers,
+    bool isActive, {
+    String? email,
+  }) async {
+    final cleanEmail = email?.trim().toLowerCase();
+
+    // 1. Update ke Supabase (Primary Source of Truth)
     if (_client != null) {
       try {
-        await _client!.from('User').update({'is_active': isActive}).eq('id_users', idUsers);
+        var query = _client!.from('User').update({'is_active': isActive});
+        if (idUsers > 0) {
+          await query.eq('id_users', idUsers);
+        } else if (cleanEmail != null && cleanEmail.isNotEmpty) {
+          await query.ilike('email', cleanEmail);
+        }
       } catch (e) {
         debugPrint('Supabase toggleUserActiveStatus: $e');
       }
     }
 
-    // 2. Simpan status ke SharedPreferences agar persist
+    // 2. Simpan status ke SharedPreferences agar persist secara offline
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('user_active_$idUsers', isActive);
+      if (idUsers > 0) {
+        await prefs.setBool('user_active_$idUsers', isActive);
+      }
+      if (cleanEmail != null && cleanEmail.isNotEmpty) {
+        await prefs.setBool('user_active_$cleanEmail', isActive);
+      }
     } catch (e) {
       debugPrint('Save user active status to prefs: $e');
     }
 
     // 3. Update di memori fallback
-    final idx = _fallbackUsers.indexWhere((u) => u.idUsers == idUsers);
+    final idx = _fallbackUsers.indexWhere(
+      (u) =>
+          (idUsers > 0 && u.idUsers == idUsers) ||
+          (cleanEmail != null &&
+              cleanEmail.isNotEmpty &&
+              u.email?.toLowerCase() == cleanEmail),
+    );
     if (idx != -1) {
       _fallbackUsers[idx] = _fallbackUsers[idx].copyWith(isActive: isActive);
+    } else if (cleanEmail != null && cleanEmail.isNotEmpty) {
+      _fallbackUsers.add(
+        UserModel(
+          idUsers: idUsers > 0 ? idUsers : null,
+          email: cleanEmail,
+          nameUsers: cleanEmail.split('@').first,
+          isActive: isActive,
+        ),
+      );
+    }
+
+    // 4. Update notifier agar dashboard Admin / layar pengguna langsung refresh
+    userVersion.value++;
+
+    // 5. Jika akun yang diubah adalah user yang saat ini sedang login, langsung tangani!
+    if (_currentUser != null) {
+      final isCurrent = (idUsers > 0 && _currentUser!.idUsers == idUsers) ||
+          (cleanEmail != null &&
+              cleanEmail.isNotEmpty &&
+              _currentUser!.email?.toLowerCase() == cleanEmail);
+      if (isCurrent) {
+        _currentUser = _currentUser!.copyWith(isActive: isActive);
+        if (!isActive) {
+          await forceLogoutAndRedirect(
+            'Akun Anda telah dinonaktifkan oleh Administrator. Akses aplikasi dihentikan.',
+          );
+        }
+      }
     }
   }
 
+  @override
   Future<bool> isUserActive(int? idUsers, {String? email}) async {
-    if (idUsers == null && email == null) return true;
+    if ((idUsers == null || idUsers <= 0) &&
+        (email == null || email.trim().isEmpty)) {
+      return true;
+    }
+    final cleanEmail = email?.trim().toLowerCase();
 
-    // Cek di SharedPreferences terlebih dahulu
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (idUsers != null && prefs.containsKey('user_active_$idUsers')) {
-        return prefs.getBool('user_active_$idUsers') ?? true;
-      }
-    } catch (_) {}
-
-    // Cek di Supabase
+    // 1. Cek di Supabase (Primary Source of Truth ketika Online)
     if (_client != null) {
       try {
         var query = _client!.from('User').select('is_active');
-        if (idUsers != null) {
+        if (idUsers != null && idUsers > 0) {
           query = query.eq('id_users', idUsers);
-        } else if (email != null) {
-          query = query.ilike('email', email.trim());
+        } else if (cleanEmail != null && cleanEmail.isNotEmpty) {
+          query = query.ilike('email', cleanEmail);
         }
         final res = await query.maybeSingle();
         if (res != null && res['is_active'] != null) {
-          final active = res['is_active'];
-          return active == true || active.toString() == 'true' || active == 1;
+          final activeVal = res['is_active'];
+          final active = activeVal == true ||
+              activeVal.toString() == 'true' ||
+              activeVal == 1;
+
+          // Update cache lokal agar sinkron
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            if (idUsers != null && idUsers > 0) {
+              await prefs.setBool('user_active_$idUsers', active);
+            }
+            if (cleanEmail != null && cleanEmail.isNotEmpty) {
+              await prefs.setBool('user_active_$cleanEmail', active);
+            }
+          } catch (_) {}
+
+          return active;
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('Supabase isUserActive check: $e');
+      }
     }
 
-    // Cek di fallback users
-    if (idUsers != null) {
-      final u = _fallbackUsers.firstWhere(
-        (u) => u.idUsers == idUsers,
-        orElse: () => UserModel(nameUsers: '', isActive: true),
-      );
-      return u.isActive;
-    }
-    return true;
+    // 2. Cek di SharedPreferences (Cache / Offline)
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (idUsers != null &&
+          idUsers > 0 &&
+          prefs.containsKey('user_active_$idUsers')) {
+        return prefs.getBool('user_active_$idUsers') ?? true;
+      }
+      if (cleanEmail != null &&
+          cleanEmail.isNotEmpty &&
+          prefs.containsKey('user_active_$cleanEmail')) {
+        return prefs.getBool('user_active_$cleanEmail') ?? true;
+      }
+    } catch (_) {}
+
+    // 3. Cek di fallback users
+    final matched = _fallbackUsers.firstWhere(
+      (u) =>
+          (idUsers != null && idUsers > 0 && u.idUsers == idUsers) ||
+          (cleanEmail != null &&
+              cleanEmail.isNotEmpty &&
+              u.email?.toLowerCase() == cleanEmail),
+      orElse: () => UserModel(nameUsers: '', isActive: true),
+    );
+    return matched.isActive;
   }
 
   // ==========================================
@@ -1421,6 +1686,7 @@ class SupabaseService
 
   @override
   Future<PickupReqModel> createPickupRequest(PickupReqModel request) async {
+    await _assertUserIsActive();
     var effectiveUserId = request.idUsers;
     if (effectiveUserId <= 0) {
       final synced = await ensureCurrentUserSynced();
@@ -1554,6 +1820,7 @@ class SupabaseService
   /// Memastikan 1 petugas hanya boleh memiliki 1 tugas aktif dalam satu waktu dan mencegah double assignment
   @override
   Future<Map<String, dynamic>> claimPickupTask(int idPickup, int officerId) async {
+    await _assertUserIsActive();
     // 1. Verifikasi lokal / memori apakah petugas sedang memiliki tugas aktif
     final activeLocal = _fallbackPickupRequests.where((p) =>
         p.idPetugas == officerId &&
@@ -1753,6 +2020,31 @@ class SupabaseService
     int? idPetugas,
     String? proofPhoto,
   }) async {
+    await _assertUserIsActive();
+
+    // Validasi Foto Petugas: Petugas WAJIB menyertakan foto bukti saat menyelesaikan laporan
+    final isCompleting = newStatus.trim().toLowerCase() == 'completed' ||
+        newStatus.trim().toLowerCase() == 'selesai';
+    final isPetugas = (_currentUser?.role ?? '').toLowerCase() == 'petugas' || idPetugas != null;
+
+    if (isCompleting && isPetugas) {
+      final hasProof = proofPhoto != null && proofPhoto.trim().isNotEmpty;
+      if (!hasProof) {
+        bool alreadyHasProof = false;
+        final existingReport = _fallbackPickupRequests.firstWhere(
+          (r) => r.idPickup == idPickup,
+          orElse: () => PickupReqModel(idUsers: 0, description: ''),
+        );
+        if (existingReport.proofPhoto != null && existingReport.proofPhoto!.isNotEmpty) {
+          alreadyHasProof = true;
+        }
+        if (!alreadyHasProof) {
+          throw Exception(
+            'Validasi Gagal: Petugas wajib mengunggah foto bukti pengangkutan sebelum menyelesaikan laporan.',
+          );
+        }
+      }
+    }
     if (_client != null) {
       try {
         final updateMap = <String, dynamic>{'status': newStatus};
@@ -1958,6 +2250,7 @@ class SupabaseService
 
   @override
   Future<PaymentModel> createPayment(PaymentModel payment) async {
+    await _assertUserIsActive();
     final insertPayload = payment.toMap()..remove('id_payments');
     if (_client != null) {
       Map<String, dynamic>? res;
@@ -2002,14 +2295,24 @@ class SupabaseService
 
   @override
   Future<Map<String, dynamic>> getPaymentStats({
-    String month = 'Oktober',
-    int year = 2026,
+    String? month,
+    int? year,
   }) async {
+    const monthNames = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    final now = DateTime.now();
+    final effectiveMonth = month ?? monthNames[now.month - 1];
+    final effectiveYear = year ?? now.year;
+
     final allPayments = await getAllPayments();
     final allWarga = await getUsersByRole('warga');
 
     final paidForMonth = allPayments
-        .where((p) => p.month == month && p.year == year)
+        .where((p) =>
+            (p.month ?? '').trim().toLowerCase() == effectiveMonth.trim().toLowerCase() &&
+            (p.year ?? p.paidAt?.year) == effectiveYear)
         .toList();
     final paidUserIds = paidForMonth.map((p) => p.idUsers).toSet();
 
@@ -2023,11 +2326,64 @@ class SupabaseService
         .length;
 
     return {
+      'month': effectiveMonth,
+      'year': effectiveYear,
       'totalCollected': totalCollected,
       'lunasCount': lunasCount,
       'belumLunasCount': belumLunasCount,
       'targetCount': allWarga.length,
     };
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getUnpaidResidentsRecap({
+    required String month,
+    required int year,
+  }) async {
+    final allPayments = await getAllPayments();
+    final allWarga = await getUsersByRole('warga');
+    final tarif = await getIuranTarif();
+
+    final paidForMonth = allPayments
+        .where((p) =>
+            (p.month ?? '').trim().toLowerCase() == month.trim().toLowerCase() &&
+            (p.year ?? p.paidAt?.year) == year)
+        .toList();
+    final paidUserMap = {for (var p in paidForMonth) p.idUsers: p};
+
+    final result = <Map<String, dynamic>>[];
+    for (final w in allWarga) {
+      final isPaid = paidUserMap.containsKey(w.idUsers);
+      final payment = paidUserMap[w.idUsers];
+
+      String housingText = w.housing?.nameHouse ?? 'Wilayah Perumahan';
+      if (w.housing?.address != null && w.housing!.address!.isNotEmpty) {
+        housingText = '$housingText (${w.housing!.address})';
+      }
+
+      result.add({
+        'id_users': w.idUsers,
+        'name': w.nameUsers,
+        'initials': w.initials,
+        'phone': w.displayPhone,
+        'housing': housingText,
+        'address': w.housing?.address ?? '-',
+        'block': w.housing?.block ?? '-',
+        'houseNum': w.housing?.houseNum?.toString() ?? '-',
+        'period': '$month $year',
+        'month': month,
+        'year': year,
+        'amount': isPaid
+            ? payment?.formattedAmount ?? 'Rp${tarif.toString()}'
+            : 'Rp${tarif.toString().replaceAllMapped(RegExp(r"(\d{1,3})(?=(\d{3})+(?!\d))"), (m) => "${m[1]}.")}',
+        'rawAmount': isPaid ? (payment?.amount ?? tarif) : tarif,
+        'status': isPaid ? 'Lunas' : 'Belum Lunas',
+        'isPaid': isPaid,
+        'paidAt': payment?.formattedPaidDate,
+      });
+    }
+
+    return result;
   }
 
   // ==========================================
@@ -2094,6 +2450,7 @@ class SupabaseService
   }
 
   Future<ScheduleModel> createSchedule(ScheduleModel schedule) async {
+    await _assertUserIsActive();
     ScheduleModel? created;
 
     if (_client != null) {
@@ -2159,7 +2516,25 @@ class SupabaseService
     return created;
   }
 
-  Future<void> updateScheduleStatus(int idSchedule, String newStatus) async {
+  Future<void> updateScheduleStatus(
+    int idSchedule,
+    String newStatus, {
+    String? proofPhoto,
+  }) async {
+    await _assertUserIsActive();
+
+    // Validasi Foto Petugas: Petugas WAJIB mengunggah foto bukti saat menyelesaikan jadwal
+    final isCompleting = ScheduleModel.isCompletedStatus(newStatus);
+    final isPetugas = (_currentUser?.role ?? '').toLowerCase() == 'petugas';
+
+    if (isCompleting && isPetugas) {
+      final hasProof = proofPhoto != null && proofPhoto.trim().isNotEmpty;
+      if (!hasProof) {
+        throw Exception(
+          'Validasi Gagal: Petugas wajib mengunggah foto bukti pengangkutan sebelum menyelesaikan jadwal.',
+        );
+      }
+    }
     ScheduleModel? updatedFromDb;
     if (_client != null) {
       try {
@@ -2267,7 +2642,17 @@ class SupabaseService
     int? idSchedule,
     String? officerName,
     String? notes,
+    String? proofPhoto,
   }) async {
+    await _assertUserIsActive();
+
+    // Validasi Foto Petugas: Petugas wajib mengunggah foto bukti pengangkutan sampah
+    final isPetugas = (_currentUser?.role ?? '').toLowerCase() == 'petugas';
+    if (isPetugas && (proofPhoto == null || proofPhoto.trim().isEmpty)) {
+      throw Exception(
+        'Validasi Gagal: Petugas wajib mengunggah foto bukti pengangkutan sampah.',
+      );
+    }
     final now = DateTime.now();
     final logData = <String, dynamic>{
       'area': area,
@@ -2333,7 +2718,7 @@ class SupabaseService
     wasteLogVersion.value++;
 
     if (idSchedule != null && idSchedule > 0) {
-      await updateScheduleStatus(idSchedule, 'Selesai');
+      await updateScheduleStatus(idSchedule, 'Selesai', proofPhoto: proofPhoto);
     } else if (idSchedule != null) {
       throw Exception('ID jadwal tidak valid sehingga status tidak dapat disimpan.');
     }

@@ -8,7 +8,9 @@ import '../warga/warga_register_screen.dart';
 import 'admin_main_screen.dart';
 
 class AdminLoginScreen extends StatefulWidget {
-  const AdminLoginScreen({super.key});
+  final String? deactivatedMessage;
+
+  const AdminLoginScreen({super.key, this.deactivatedMessage});
 
   @override
   State<AdminLoginScreen> createState() => _AdminLoginScreenState();
@@ -20,6 +22,47 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.deactivatedMessage != null && widget.deactivatedMessage!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: const [
+                Icon(Icons.block_rounded, color: AppColors.danger, size: 26),
+                SizedBox(width: 8),
+                Text(
+                  'Akses Dihentikan',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+              ],
+            ),
+            content: Text(
+              widget.deactivatedMessage!,
+              style: const TextStyle(fontSize: 13, height: 1.45),
+            ),
+            actions: [
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryGreen,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: const Text('Mengerti'),
+              ),
+            ],
+          ),
+        );
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -62,6 +105,43 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
       setState(() => _isLoading = false);
 
       final errorMsg = e.toString().replaceFirst('Exception: ', '');
+
+      if (errorMsg.contains('dinonaktifkan')) {
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: Row(
+              children: const [
+                Icon(Icons.block_rounded, color: AppColors.danger, size: 26),
+                SizedBox(width: 8),
+                Text(
+                  'Akun Dinonaktifkan',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                ),
+              ],
+            ),
+            content: Text(
+              errorMsg,
+              style: const TextStyle(fontSize: 13, height: 1.45),
+            ),
+            actions: [
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryGreen,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: const Text('Mengerti'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
 
       if (errorMsg.startsWith('EMAIL_NOT_CONFIRMED:')) {
         final cleanMsg = errorMsg.replaceFirst('EMAIL_NOT_CONFIRMED:', '');

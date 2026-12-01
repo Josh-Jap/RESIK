@@ -35,6 +35,7 @@ class MyApp extends StatelessWidget {
     const fontName = 'Plus Jakarta Sans';
 
     return MaterialApp(
+      navigatorKey: SupabaseService.navigatorKey,
       title: 'RESIK - Manajemen Sampah Perumahan',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

@@ -21,12 +21,16 @@ class WargaDashboardScreenState extends State<WargaDashboardScreen> {
   int _totalLaporan = 0;
   int _selesai = 0;
   int _diproses = 0;
+  bool _isCurrentMonthPaid = false;
+  int _tarifIuran = 50000;
+  String _currentMonthLabel = '';
   List<PickupReqModel> _recentRequests = [];
 
   @override
   void initState() {
     super.initState();
     SupabaseService.instance.pickupVersion.addListener(_onPickupChanged);
+    SupabaseService.instance.paymentVersion.addListener(_onPickupChanged);
     _loadData();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _promptJoinHousingIfFirstTime();
@@ -40,6 +44,7 @@ class WargaDashboardScreenState extends State<WargaDashboardScreen> {
   @override
   void dispose() {
     SupabaseService.instance.pickupVersion.removeListener(_onPickupChanged);
+    SupabaseService.instance.paymentVersion.removeListener(_onPickupChanged);
     super.dispose();
   }
 
@@ -74,6 +79,22 @@ class WargaDashboardScreenState extends State<WargaDashboardScreen> {
       final requests = (userId != null && userId > 0)
           ? await SupabaseService.instance.getPickupRequestsByUserId(userId)
           : <PickupReqModel>[];
+
+      const monthNames = [
+        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+      ];
+      final now = DateTime.now();
+      final currMonth = monthNames[now.month - 1];
+      final currYear = now.year;
+      final tarif = await SupabaseService.instance.getIuranTarif();
+      final userPayments = (userId != null && userId > 0)
+          ? await SupabaseService.instance.getPaymentsByUserId(userId)
+          : <PaymentModel>[];
+      final isPaidThisMonth = userPayments.any((p) =>
+          (p.month ?? '').trim().toLowerCase() == currMonth.toLowerCase() &&
+          (p.year ?? p.paidAt?.year) == currYear);
+
       if (mounted) {
         setState(() {
           _userName = name;
@@ -86,6 +107,9 @@ class WargaDashboardScreenState extends State<WargaDashboardScreen> {
           _diproses = requests
               .where((r) => r.statusLabel == 'Diproses')
               .length;
+          _isCurrentMonthPaid = isPaidThisMonth;
+          _tarifIuran = tarif;
+          _currentMonthLabel = '$currMonth $currYear';
         });
       }
     }
@@ -296,6 +320,99 @@ class WargaDashboardScreenState extends State<WargaDashboardScreen> {
                     ),
                   ],
                 ),
+
+                const SizedBox(height: 16),
+
+                // Card Status Pembayaran Iuran Warga
+                if (_currentMonthLabel.isNotEmpty)
+                  Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      onTap: () => widget.onNavigateTab?.call(5),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: _isCurrentMonthPaid
+                                ? AppColors.primaryGreen.withValues(alpha: 0.35)
+                                : Colors.orange.shade300,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(9),
+                              decoration: BoxDecoration(
+                                color: _isCurrentMonthPaid
+                                    ? AppColors.primaryGreen.withValues(alpha: 0.1)
+                                    : Colors.orange.shade50,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                _isCurrentMonthPaid
+                                    ? Icons.verified_rounded
+                                    : Icons.receipt_long_rounded,
+                                color: _isCurrentMonthPaid
+                                    ? AppColors.primaryGreen
+                                    : Colors.orange.shade700,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Iuran $_currentMonthLabel',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _isCurrentMonthPaid
+                                        ? 'Pembayaran bulan ini sudah lunas'
+                                        : 'Tagihan Rp${_tarifIuran.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} menunggu pembayaran',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _isCurrentMonthPaid
+                                    ? AppColors.primaryGreen
+                                    : Colors.orange.shade700,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Text(
+                                _isCurrentMonthPaid ? 'Lunas' : '1 Tagihan',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
 
                 const SizedBox(height: 20),
 

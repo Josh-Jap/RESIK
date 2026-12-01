@@ -6,14 +6,15 @@ import '../widgets/resik_pagination_bar.dart';
 
 class AdminPaymentScreen extends StatefulWidget {
   final Function(int)? onNavigateTab;
+  final String? initialFilter;
 
-  const AdminPaymentScreen({super.key, this.onNavigateTab});
+  const AdminPaymentScreen({super.key, this.onNavigateTab, this.initialFilter});
 
   @override
-  State<AdminPaymentScreen> createState() => _AdminPaymentScreenState();
+  State<AdminPaymentScreen> createState() => AdminPaymentScreenState();
 }
 
-class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
+class AdminPaymentScreenState extends State<AdminPaymentScreen> {
   static const List<String> _months = [
     'Januari',
     'Februari',
@@ -73,9 +74,27 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialFilter != null && widget.initialFilter!.isNotEmpty) {
+      _selectedStatusFilter = _normalizeFilter(widget.initialFilter!);
+    }
     SupabaseService.instance.paymentVersion.addListener(_fetchPaymentData);
     _fetchPaymentData();
   }
+
+  String _normalizeFilter(String f) {
+    if (f == 'Belum Bayar' || f == 'Belum Lunas') return 'Belum Lunas';
+    if (f == 'Lunas') return 'Lunas';
+    return 'Semua';
+  }
+
+  void setFilter(String filter) {
+    setState(() {
+      _selectedStatusFilter = _normalizeFilter(filter);
+      _currentPage = 1;
+    });
+  }
+
+  Future<void> refreshData() => _fetchPaymentData();
 
   void _showSetTarifDialog() {
     final controller = TextEditingController(text: _tarifIuran.toString());
@@ -200,14 +219,22 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
           belumLunasCount++;
         }
 
+        String housingText = w.housing?.nameHouse ?? 'Wilayah Perumahan';
+        if (w.housing?.address != null && w.housing!.address!.isNotEmpty) {
+          housingText = '$housingText (${w.housing!.address})';
+        }
         list.add({
           'initials': w.initials,
           'name': w.nameUsers,
+          'housing': housingText,
+          'phone': w.displayPhone,
+          'period': '$_selectedMonth $_selectedYear',
           'date': isPaid ? payment.formattedPaidDate : 'Belum ada pembayaran',
           'amount': isPaid
               ? payment.formattedAmount
               : 'Rp${tarif.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}',
-          'status': isPaid ? 'Lunas' : 'Belum Bayar',
+          'status': isPaid ? 'Lunas' : 'Belum Lunas',
+          'isPaid': isPaid,
         });
       }
 
@@ -238,6 +265,8 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
     final filtered = _residents.where((r) {
       final matchesQuery = query.isEmpty ||
           (r['name'] as String).toLowerCase().contains(query) ||
+          (r['housing'] as String? ?? '').toLowerCase().contains(query) ||
+          (r['period'] as String? ?? '').toLowerCase().contains(query) ||
           (r['status'] as String).toLowerCase().contains(query) ||
           (r['date'] as String).toLowerCase().contains(query);
       final matchesStatus =
@@ -478,11 +507,14 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _buildMetricCard(
-                        icon: Icons.people_outline_rounded,
-                        title: 'Belum Bayar',
-                        value: '$_belumLunasCount warga',
-                        sub: 'Iuran $_selectedMonth belum',
+                      child: GestureDetector(
+                        onTap: () => setFilter('Belum Lunas'),
+                        child: _buildMetricCard(
+                          icon: Icons.people_outline_rounded,
+                          title: 'Belum Lunas',
+                          value: '$_belumLunasCount warga',
+                          sub: 'Klik untuk lihat tunggakan',
+                        ),
                       ),
                     ),
                   ],
@@ -650,15 +682,18 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
 
                 const SizedBox(height: 10),
 
-                // Filter Chips (Semua, Lunas, Belum Bayar)
-                Row(
-                  children: [
-                    _buildStatusChip('Semua'),
-                    const SizedBox(width: 8),
-                    _buildStatusChip('Lunas'),
-                    const SizedBox(width: 8),
-                    _buildStatusChip('Belum Bayar'),
-                  ],
+                // Filter Chips (Semua, Belum Lunas, Lunas)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildStatusChip('Semua', count: _residents.length),
+                      const SizedBox(width: 8),
+                      _buildStatusChip('Belum Lunas', count: _belumLunasCount),
+                      const SizedBox(width: 8),
+                      _buildStatusChip('Lunas', count: _lunasCount),
+                    ],
+                  ),
                 ),
 
                 const SizedBox(height: 12),
@@ -724,10 +759,24 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                item['date'],
+                                item['housing'] ?? 'Wilayah Perumahan',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontSize: 11,
-                                  color: AppColors.textMuted,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                isLunas
+                                    ? 'Periode ${item['period']} · ${item['date']}'
+                                    : 'Tagihan Periode ${item['period']}',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: isLunas ? AppColors.textMuted : AppColors.danger,
+                                  fontWeight: isLunas ? FontWeight.normal : FontWeight.w600,
                                 ),
                               ),
                             ],
@@ -753,8 +802,11 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
                               decoration: BoxDecoration(
                                 color: isLunas
                                     ? AppColors.badgeSelesaiBg
-                                    : AppColors.badgeDiprosesBg,
+                                    : Colors.red.shade50,
                                 borderRadius: BorderRadius.circular(6),
+                                border: isLunas
+                                    ? null
+                                    : Border.all(color: Colors.red.shade200),
                               ),
                               child: Text(
                                 item['status'],
@@ -763,7 +815,7 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
                                   fontWeight: FontWeight.w700,
                                   color: isLunas
                                       ? AppColors.badgeSelesaiText
-                                      : AppColors.badgeDiprosesText,
+                                      : Colors.red.shade700,
                                 ),
                               ),
                             ),
@@ -887,8 +939,9 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
     );
   }
 
-  Widget _buildStatusChip(String label) {
+  Widget _buildStatusChip(String label, {int? count}) {
     final isSelected = _selectedStatusFilter == label;
+    final displayLabel = count != null ? '$label ($count)' : label;
     return GestureDetector(
       onTap: () {
         setState(() {
@@ -906,7 +959,7 @@ class _AdminPaymentScreenState extends State<AdminPaymentScreen> {
           ),
         ),
         child: Text(
-          label,
+          displayLabel,
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
