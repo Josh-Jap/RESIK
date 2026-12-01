@@ -49,7 +49,16 @@ class SupabaseService
 
   Timer? _statusCheckTimer;
   RealtimeChannel? _userStatusChannel;
-  bool enableHeartbeatTimer = !Platform.environment.containsKey('FLUTTER_TEST');
+  bool enableHeartbeatTimer = _detectHeartbeatEnabled();
+
+  static bool _detectHeartbeatEnabled() {
+    if (kIsWeb) return true;
+    try {
+      return !Platform.environment.containsKey('FLUTTER_TEST');
+    } catch (_) {
+      return true;
+    }
+  }
 
   // Reactive version notifiers untuk sinkronisasi otomatis antar tab & role
   final ValueNotifier<int> pickupVersion = ValueNotifier<int>(0);
@@ -313,7 +322,8 @@ class SupabaseService
               .from('User')
               .select('*, Housing(*)')
               .ilike('email', user.email!)
-              .maybeSingle();
+              .maybeSingle()
+              .timeout(const Duration(seconds: 4));
           if (res != null) {
             user = UserModel.fromMap(res);
             await _saveSessionToPrefs(user);
@@ -324,7 +334,8 @@ class SupabaseService
       }
 
       // Verifikasi keaktifan akun sebelum memulihkan sesi
-      final isActive = await isUserActive(user.idUsers, email: user.email);
+      final isActive = await isUserActive(user.idUsers, email: user.email)
+          .timeout(const Duration(seconds: 4), onTimeout: () => true);
       if (!isActive) {
         debugPrint('Sesi akun \${user.email} dinonaktifkan. Menghapus sesi.');
         await logout();

@@ -21,6 +21,7 @@ class _AdminSplashScreenState extends State<AdminSplashScreen>
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
   Timer? _timer;
+  bool _isNavigating = false;
 
   @override
   void initState() {
@@ -45,8 +46,19 @@ class _AdminSplashScreenState extends State<AdminSplashScreen>
   }
 
   Future<void> _goToNext() async {
+    if (_isNavigating) return;
+    _isNavigating = true;
     _timer?.cancel();
-    final restoredUser = await SupabaseService.instance.restoreSession();
+
+    UserModel? restoredUser;
+    try {
+      restoredUser = await SupabaseService.instance
+          .restoreSession()
+          .timeout(const Duration(seconds: 5), onTimeout: () => null);
+    } catch (e) {
+      debugPrint('Splash restoreSession error: $e');
+      restoredUser = null;
+    }
     if (!mounted) return;
 
     Widget targetScreen = const AdminLoginScreen();
